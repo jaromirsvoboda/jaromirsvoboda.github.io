@@ -18,6 +18,14 @@ _Avoid_: article, post
 A page that teaches concepts from a **Source**, organised by topic, with worked examples and the gaps the source leaves.
 _Avoid_: summary, notes, tutorial
 
+**Project**:
+A standalone interactive page with its own repository, served under this site's address and featured on the home page with a card.
+_Avoid_: app, demo
+
+**Recently published**:
+The home page's list of the newest **Projects**, **Library documents**, **Explainers** and Czech pieces, newest first.
+_Avoid_: news, changelog
+
 **Source**:
 The book, paper or other work an **Explainer** explains, cited by section number and linked (and rehosted when its licence allows).
 _Avoid_: reference, original

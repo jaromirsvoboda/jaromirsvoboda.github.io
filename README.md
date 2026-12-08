@@ -39,6 +39,14 @@ whose licence allows it is rehosted in `download/`. Made with
 `scripts/publish <folder> explainers/<slug>`. `scripts/build` generates `explainers/index.html`
 the same way as the Library index. See `GLOSSARY.md` for the terms.
 
+## Home page
+
+`site/index.md` is written by hand. Each project is a card there: `<a class="card" href="<path>/"
+data-date="<launch date>">` with a 600×315 thumbnail in `site/img/` and a `<strong>` title.
+The `<!-- recent -->` marker becomes the Recently published list at build time
+(`scripts/recent-list.py`): the five newest entries from the project cards and from the front
+matter under `library/`, `explainers/` and `rozbory/`. A new project needs only its card.
+
 Pages use `scripts/template.html` (light and dark themes, download box, licence footer).
 
 ## Leak gate

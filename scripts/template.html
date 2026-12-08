@@ -69,6 +69,16 @@ nav#TOC > ul { padding-left: .4rem; list-style: none; }
 ul.library { list-style: none; padding: 0; }
 ul.library li { margin: 0 0 1.4rem; }
 ul.library .summary { display: block; color: var(--muted); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1.2rem; margin: 1rem 0 2rem; }
+.card { display: flex; flex-direction: column; gap: .5rem; padding: 0 0 1rem; border: 1px solid var(--line); border-radius: 8px;
+        background: var(--box); color: var(--fg); text-decoration: none; overflow: hidden; }
+.card:hover, .card:focus-visible { border-color: var(--accent); }
+.card img { display: block; width: 100%; height: auto; aspect-ratio: 600 / 315; border-bottom: 1px solid var(--line); border-radius: 0; }
+.card strong { padding: 0 1rem; font-size: 1.2rem; color: var(--accent); }
+.card .summary { padding: 0 1rem; color: var(--muted); }
+ul.recent { list-style: none; padding: 0; }
+ul.recent li { margin: 0 0 .5rem; }
+ul.recent .date { display: inline-block; min-width: 6.5rem; }
 .date, .language { font: 15px/1.5 system-ui, sans-serif; color: var(--muted); }
 .language { display: inline-block; margin-left: .4rem; padding: 0 .35rem; border: 1px solid var(--line); border-radius: 4px; }
 .reader { position: sticky; top: 0; z-index: 5; display: flex; justify-content: flex-end; gap: .35rem;
