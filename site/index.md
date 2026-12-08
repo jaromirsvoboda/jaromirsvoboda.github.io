@@ -1,13 +1,15 @@
 ---
 title: Jaromír Svoboda
 pagetitle: Interactive essays, study guides and explainers
-summary: Interactive essays, study guides, explainers and reading notes on AI, deep learning and other subjects, written with an LLM and reviewed by Jaromír Svoboda.
+summary: Interactive essays, study guides, explainers and reading notes on AI, deep learning and other subjects, by Jaromír Svoboda.
+hide-reader: true
 header-includes: |
   ```{=html}
   <script type="application/ld+json">
   {"@context": "https://schema.org", "@graph": [
     {"@type": "Person", "@id": "https://jaromirsvoboda.github.io/#me", "name": "Jaromír Svoboda",
-     "url": "https://jaromirsvoboda.github.io/", "sameAs": ["https://github.com/jaromirsvoboda"]},
+     "url": "https://jaromirsvoboda.github.io/", "email": "mailto:svobod8@gmail.com",
+     "sameAs": ["https://github.com/jaromirsvoboda", "https://www.linkedin.com/in/jaromirsvoboda"]},
     {"@type": "WebSite", "@id": "https://jaromirsvoboda.github.io/#site", "name": "Jaromír Svoboda",
      "url": "https://jaromirsvoboda.github.io/", "inLanguage": "en",
      "author": {"@id": "https://jaromirsvoboda.github.io/#me"}}
@@ -15,8 +17,6 @@ header-includes: |
   </script>
   ```
 ---
-
-I publish interactive essays, study guides and explainers on AI, deep learning and other subjects I'm reading about. Most pages were written with an LLM and reviewed by me.
 
 ## Projects
 
@@ -54,4 +54,4 @@ I publish interactive essays, study guides and explainers on AI, deep learning a
 
 ## About
 
-I'm Jaromír Svoboda. The source of this site and my other public projects are on GitHub as [jaromirsvoboda](https://github.com/jaromirsvoboda). To report a mistake or get in touch, open an issue in [the site's repository](https://github.com/jaromirsvoboda/jaromirsvoboda.github.io/issues).
+I'm Jaromír Svoboda. You can write to me at [svobod8@gmail.com](mailto:svobod8@gmail.com) or find me on [LinkedIn](https://www.linkedin.com/in/jaromirsvoboda). The source of this site and my other public projects are on GitHub as [jaromirsvoboda](https://github.com/jaromirsvoboda). To report a mistake, open an issue in [the site's repository](https://github.com/jaromirsvoboda/jaromirsvoboda.github.io/issues).

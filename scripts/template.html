@@ -139,14 +139,16 @@ $endfor$
 <body>
 <a class="skip" href="#content">Skip to content</a>
 <main>
+$if(hide-reader)$$else$
 <div class="reader" role="toolbar" aria-label="Reading settings">
 <button type="button" id="font-down" aria-label="A&minus; (smaller text)">A&minus;</button>
 <button type="button" id="font-up" aria-label="A+ (larger text)">A+</button>
 <button type="button" id="theme" aria-label="Colour theme">Auto</button>
 </div>
+$endif$
 $if(crumbs)$
 <nav class="site-nav" aria-label="Site">
-<a href="/">Jaromír Svoboda</a><a href="/library/">Library</a><a href="/explainers/">Explainers</a><a href="https://jaromirsvoboda.github.io/ai-tells/">AI tells</a><a href="https://jaromirsvoboda.github.io/poster-review/">Poster review</a>
+<a href="/">Jaromír Svoboda</a><a href="/library/">Library</a><a href="/explainers/">Explainers</a><a href="https://jaromirsvoboda.github.io/token-atlas/">Token Atlas</a><a href="https://jaromirsvoboda.github.io/ai-tells/">AI tells</a><a href="https://jaromirsvoboda.github.io/poster-review/">Poster review</a>
 </nav>
 <nav class="crumbs" aria-label="Breadcrumb"><a href="$crumbs.href$">← $crumbs.label$</a></nav>
 $endif$
@@ -178,6 +180,7 @@ $if(license)$<p>$license$</p>$endif$
 (function () {
   var p = window.readerPrefs, root = document.documentElement, names = { auto: "Auto", light: "Light", dark: "Dark" };
   var order = ["auto", "light", "dark"], btn = document.getElementById("theme");
+  if (!btn) return;  /* a page without the reading settings (hide-reader) keeps the saved ones */
   function apply() {
     if (p.theme === "auto") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", p.theme);
     root.style.setProperty("--scale", p.scale);
