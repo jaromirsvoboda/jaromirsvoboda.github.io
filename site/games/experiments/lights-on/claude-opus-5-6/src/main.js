@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const { create, C, DT } = window.LightsOn, $ = id => document.getElementById(id);
-  const cv = $('floor'), g = cv.getContext('2d'), layer = document.createElement('canvas'), lg = layer.getContext('2d');
+  const cv = $('floor'), g = cv.getContext('2d', { alpha: false }), layer = document.createElement('canvas'), lg = layer.getContext('2d');
   const calmQuery = matchMedia('(prefers-reduced-motion: reduce)');
   let calm = calmQuery.matches; calmQuery.addEventListener('change', e => { calm = e.matches; });
   const TAU = Math.PI * 2, clamp = (v, a, b) => v < a ? a : v > b ? b : v, rnd = (a, b) => a + Math.random() * (b - a);
@@ -15,7 +15,7 @@
     day: { floor: '#b4b0a2', tile: '#bdb9ab', lane: '#97938a', dash: '#f4e9c8', wall: '#26241f', body: '#4b5257', edge: '#262b2e', top: '#68737a', part: '#a9b7bd', stripe: '#f2b32c' },
   };
 
-  let S, mode = 'title', W = 0, H = 0, dpr = 1, V = { x: 0, y: 0, k: 1 }, floors = {};
+  let S, mode = 'title', W = 0, H = 0, dpr = 1, V = { x: 0, y: 0, k: 1 }, floors = {}, sprites = {}, titleBox = null, coolShown = '';
   let clock = 0, last = 0, acc = 0, hold = 0, shake = 0, flash = 0, overT = 0, paused = false, shownMoney = 0, cursor = null;
   let bits = [], pops = [], rings = [], bolts = [], ghosts = [], reveal = null, tapsInDark = 0, said = {}, sayT = 0;
   let best = 0; try { best = +localStorage.getItem('lights-on-best-claude-opus-5-6') || 0; } catch (e) { /* private mode */ }
@@ -69,16 +69,16 @@
   /* ---------- layout ---------- */
   function resize() {
     W = innerWidth; H = innerHeight; dpr = Math.min(2, devicePixelRatio || 1);
-    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); titleBox = null;
     const probe = $('hud').getBoundingClientRect(), top = probe.bottom, side = Math.max(0, probe.left - 16), btn = getComputedStyle($('order'));
     const low = H <= 480 && W > H, bar = low ? parseFloat(btn.right) + parseFloat(btn.width) + 8 : side; // a phone on its side gets the button beside the floor
     const bot = low ? 8 : parseFloat(btn.bottom) + 56 + 12, fw = W - side - bar, fh = Math.max(160, H - top - bot), aspect = clamp(fw / fh, .42, 2.4);
-    if (S) { if (Math.abs(S.L.w / S.L.h - aspect) > .004) S.resize(aspect); fit(fw, fh, side, top); }
+    if (S) { if (Math.abs(S.L.w / S.L.h - aspect) > .004) { S.resize(aspect); remember(); } fit(fw, fh, side, top); }
     return { fw, fh, side, top, aspect };
   }
   function fit(fw, fh, side, top) {
     const k = Math.min(fw / S.L.w, fh / S.L.h);
-    V = { k, x: side + (fw - S.L.w * k) / 2, y: top + (fh - S.L.h * k) / 2 }; floors = {};
+    V = { k, x: side + (fw - S.L.w * k) / 2, y: top + (fh - S.L.h * k) / 2 }; floors = {}; sprites = {};
   }
   function begin(demo) {
     const m = resize();
@@ -93,7 +93,7 @@
   function floor(name) {
     if (floors[name]) return floors[name];
     const c = document.createElement('canvas'), p = PAL[name], L = S.L; c.width = cv.width; c.height = cv.height;
-    const x = c.getContext('2d'); x.fillStyle = p.wall; x.fillRect(0, 0, c.width, c.height);
+    const x = c.getContext('2d', { alpha: false }); x.fillStyle = p.wall; x.fillRect(0, 0, c.width, c.height);
     x.setTransform(V.k * dpr, 0, 0, V.k * dpr, V.x * dpr, V.y * dpr);
     x.fillStyle = p.floor; x.beginPath(); x.roundRect(2, 2, L.w - 4, L.h - 4, 8); x.fill();
     x.save(); x.clip(); x.fillStyle = p.tile;
@@ -109,6 +109,15 @@
     for (const s of L.spots) { x.moveTo(s.x, s.dock.ly); x.lineTo(s.x, s.dock.y + 8); } x.stroke(); x.setLineDash([]);
     if (name === 'day') { x.fillStyle = '#ffffff22'; for (let i = 0; i < L.cols; i++) for (let j = 0; j < L.rows; j++) { x.beginPath(); x.ellipse(L.spots[j * L.cols + i].x, L.spots[j * L.cols + i].y, 75, 60, 0, 0, TAU); x.fill(); } }
     return floors[name] = c;
+  }
+
+  /* Glows are painted once per screen size and then copied. */
+  function glowSprite(size, r0, r1, stops) {
+    const c = document.createElement('canvas'); c.width = c.height = size;
+    const x = c.getContext('2d'), m = size / 2, q = x.createRadialGradient(m, m, r0, m, m, r1);
+    for (const [at, colour] of stops) q.addColorStop(at, colour);
+    x.fillStyle = q; x.fillRect(0, 0, size, size);
+    return c;
   }
 
   /* ---------- machines and robots ---------- */
@@ -136,6 +145,31 @@
       x.globalAlpha = pulse; x.strokeStyle = hurt ? '#fff6df' : low ? '#ff6a3d' : '#ffc14d'; x.beginPath(); x.arc(0, -3, 17, -Math.PI / 2, -Math.PI / 2 + TAU * f); x.stroke(); x.globalAlpha = 1;
     }
     x.restore();
+  }
+
+  /* The rules move in steps of 1/60 s and the screen refreshes on its own schedule, so robots are
+     drawn between the last two steps. */
+  const before = new WeakMap(), poses = [], lamp = { x: 0, y: 0, r: 0 };
+  function remember() {
+    for (const r of S.robots) {
+      let p = before.get(r); if (!p) before.set(r, p = {});
+      p.x = r.x; p.y = r.y; p.h = r.h; p.fall = r.fall; p.walked = r.walked;
+    }
+  }
+  function interpolate(a) {
+    poses.length = S.robots.length;
+    for (let i = 0; i < poses.length; i++) {
+      const r = S.robots[i], p = before.get(r) || r, q = poses[i] || (poses[i] = {});
+      q.id = r.id; q.dead = r.dead; q.box = r.box;
+      q.x = p.x + (r.x - p.x) * a; q.y = p.y + (r.y - p.y) * a; q.h = p.h + (r.h - p.h) * a;
+      q.fall = p.fall + (r.fall - p.fall) * a; q.walked = p.walked + (r.walked - p.walked) * a;
+    }
+  }
+  /* The lamp follows the pointer, so it is carried forward by the same easing rather than drawn late. */
+  function aimLamp(a) {
+    const l = S.light, dx = l.tx - l.x, dy = l.ty - l.y, d = Math.hypot(dx, dy);
+    const go = d > .01 ? Math.min(d * (1 - Math.exp(-C.LIGHT_EASE * a * DT)), C.LIGHT_SPEED * a * DT) / d : 0;
+    lamp.x = l.x + dx * go; lamp.y = l.y + dy * go; lamp.r = l.r;
   }
 
   function shell(x, r) { x.beginPath(); x.roundRect(-11, -9, 22, 18, 4); }
@@ -181,7 +215,7 @@
       }
     };
     for (const s of S.L.spots) if (Math.hypot(s.x - l.x, s.y - l.y) < l.r + 45) cast(s.x, s.y, 27, 21, 0, .3);
-    for (const r of S.robots) if (r.fall <= 0 && Math.hypot(r.x - l.x, r.y - l.y) < l.r + 20) cast(r.x, r.y, 10, 8, r.h, r.dead ? .12 : .28);
+    for (const r of poses) if (r.fall <= 0 && Math.hypot(r.x - l.x, r.y - l.y) < l.r + 20) cast(r.x, r.y, 10, 8, r.h, r.dead ? .12 : .28);
     x.fill();
   }
 
@@ -253,17 +287,28 @@
 
   /* ---------- frame ---------- */
   function draw() {
-    const L = S.L, l = S.light, k = V.k * dpr, day = mode === 'over' || mode === 'end';
+    const L = S.L, l = lamp, k = V.k * dpr, day = mode === 'over' || mode === 'end';
     const sx = shake > .2 ? rnd(-shake, shake) * .6 : 0, sy = shake > .2 ? rnd(-shake, shake) * .6 : 0;
     const world = x => x.setTransform(k, 0, 0, k, (V.x + sx) * dpr, (V.y + sy) * dpr);
-    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.drawImage(floor('dark'), 0, 0);
+    // rows of tubes come on one after another: how brightly each third of the screen is lit
+    const t = mode === 'end' ? 9 : overT, wide = W > H, len = wide ? cv.width : cv.height;
+    const lit = [0, 1, 2].map(i => !day || t <= i * .17 ? 0 : clamp(calm ? t / .5 : (t - i * .17) / .05, 0, 1));
+    const third = (x, y) => clamp(Math.floor((wide ? V.x + x * V.k : V.y + y * V.k) * dpr / len * 3), 0, 2);
+    const part = i => { // that third of the screen, as x, y, width, height
+      const from = Math.floor(len * i / 3), n = Math.floor(len * (i + 1) / 3) - from;
+      return wide ? [from, 0, n, cv.height] : [0, from, cv.width, n];
+    };
+    const allLit = lit.every(a => a === 1);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.drawImage(floor(allLit ? 'day' : 'dark'), 0, 0);
     world(g);
-    for (const m of S.machines) machine(g, m, PAL.dark, 'dark');
-    for (const r of S.robots) if (r.dead) robot(g, r, 'dark'); for (const r of S.robots) if (!r.dead) robot(g, r, 'dark');
+    const dim = (x, y) => lit[third(x, y)] < 1;
+    for (const m of S.machines) if (!day || dim(m.sx, m.sy)) machine(g, m, PAL.dark, 'dark');
+    for (const pass of [true, false]) for (const r of poses) if (r.dead === pass && (!day || dim(r.x, r.y))) robot(g, r, 'dark');
 
     if (!day) for (const m of S.machines) if (m.hit < .15 && !m.broken) { // the glow that catches your eye in the dark
-      const R = 46 + (calm ? 0 : rnd(-9, 9)), q = g.createRadialGradient(m.sx, m.sy, 0, m.sx, m.sy, R); q.addColorStop(0, '#ffd98a88'); q.addColorStop(.3, '#ff9a3040'); q.addColorStop(1, '#ff7a1a00');
-      g.globalCompositeOperation = 'lighter'; g.fillStyle = q; g.beginPath(); g.arc(m.sx, m.sy, R, 0, TAU); g.fill(); g.globalCompositeOperation = 'source-over';
+      const R = 46 + (calm ? 0 : rnd(-9, 9));
+      const s = sprites.glow || (sprites.glow = glowSprite(Math.ceil(110 * k), 0, 55 * k, [[0, '#ffd98a88'], [.3, '#ff9a3040'], [1, '#ff7a1a00']]));
+      g.globalCompositeOperation = 'lighter'; g.drawImage(s, m.sx - R, m.sy - R, R * 2, R * 2); g.globalCompositeOperation = 'source-over';
     }
     const lampOn = !day || overT < .1;
     if (lampOn) {
@@ -273,33 +318,32 @@
       lg.setTransform(k, 0, 0, k, V.x * dpr - ox, V.y * dpr - oy);
       shadows(lg, l);
       for (const m of S.machines) { const s = L.spots[m.id]; if (Math.hypot(s.x - l.x, s.y - l.y) < pad + 40) machine(lg, m, PAL.lamp, 'lamp'); }
-      for (const pass of [true, false]) for (const r of S.robots) if (r.dead === pass && Math.hypot(r.x - l.x, r.y - l.y) < pad + 20) robot(lg, r, 'lamp');
-      const warm = lg.createRadialGradient(l.x, l.y, 0, l.x, l.y, pad); warm.addColorStop(0, '#ffcf6b4d'); warm.addColorStop(.6, '#ffb73414'); warm.addColorStop(1, '#ffb73400');
-      lg.fillStyle = warm; lg.fillRect(l.x - pad, l.y - pad, pad * 2, pad * 2);
+      for (const pass of [true, false]) for (const r of poses) if (r.dead === pass && Math.hypot(r.x - l.x, r.y - l.y) < pad + 20) robot(lg, r, 'lamp');
+      lg.setTransform(1, 0, 0, 1, 0, 0);
+      lg.drawImage(sprites.warm || (sprites.warm = glowSprite(size, 0, pad * k, [[0, '#ffcf6b4d'], [.6, '#ffb73414'], [1, '#ffb73400']])), 0, 0);
       lg.globalCompositeOperation = 'destination-in';
-      const m = lg.createRadialGradient(l.x, l.y, R * .74, l.x, l.y, pad); m.addColorStop(0, '#000'); m.addColorStop(.4, '#000000d8'); m.addColorStop(.72, '#00000066'); m.addColorStop(1, '#0000');
-      lg.fillStyle = m; lg.fillRect(l.x - pad, l.y - pad, pad * 2, pad * 2);
-      g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(layer, ox + sx * dpr, oy + sy * dpr);
-      world(g); g.globalCompositeOperation = 'lighter';
-      const halo = g.createRadialGradient(l.x, l.y, R * .5, l.x, l.y, R * 2.1); halo.addColorStop(0, '#ff9d1a26'); halo.addColorStop(.4, '#ff9d1a18'); halo.addColorStop(1, '#ff9d1a00'); g.fillStyle = halo; g.beginPath(); g.arc(l.x, l.y, R * 2.1, 0, TAU); g.fill();
+      lg.drawImage(sprites.mask || (sprites.mask = glowSprite(size, R * .74 * k, pad * k, [[0, '#000'], [.4, '#000000d8'], [.72, '#00000066'], [1, '#0000']])), 0, 0);
+      g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(layer, ox + Math.round(sx * dpr), oy + Math.round(sy * dpr));
+      g.globalCompositeOperation = 'lighter';
+      const halo = sprites.halo || (sprites.halo = glowSprite(Math.ceil(R * 4.2 * k), R * .5 * k, R * 2.1 * k, [[0, '#ff9d1a26'], [.4, '#ff9d1a18'], [1, '#ff9d1a00']]));
+      g.drawImage(halo, Math.round((V.x + sx + l.x * V.k) * dpr - halo.width / 2), Math.round((V.y + sy + l.y * V.k) * dpr - halo.width / 2));
+      world(g);
       // the beam itself, from a lamp hanging above the top wall
       const tx = L.w / 2, ty = -60, a = Math.atan2(l.y - ty, l.x - tx), bx = Math.cos(a + Math.PI / 2), by = Math.sin(a + Math.PI / 2), beam = g.createLinearGradient(tx, ty, l.x, l.y);
       beam.addColorStop(0, '#ffc04a20'); beam.addColorStop(1, '#ffc04a03'); g.fillStyle = beam; g.beginPath(); g.moveTo(tx - bx * 5, ty - by * 5); g.lineTo(tx + bx * 5, ty + by * 5); g.lineTo(l.x + bx * R, l.y + by * R); g.lineTo(l.x - bx * R, l.y - by * R); g.fill();
       g.globalCompositeOperation = 'source-over';
     }
-    if (day) { // rows of tubes come on one after another
-      const t = mode === 'end' ? 9 : overT, d = floor('day');
-      for (let i = 0; i < 3; i++) {
-        let a = clamp((t - i * .17) / .05, 0, 1); if (!a) continue; if (calm) a = clamp(t / .5, 0, 1);
-        g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.beginPath();
-        if (W > H) g.rect(cv.width * i / 3, 0, cv.width / 3 + 1, cv.height); else g.rect(0, cv.height * i / 3, cv.width, cv.height / 3 + 1);
-        g.clip(); g.globalAlpha = a; g.drawImage(d, 0, 0); world(g);
-        for (const m of S.machines) machine(g, m, PAL.day, 'day');
-        for (const pass of [true, false]) for (const r of S.robots) if (r.dead === pass) robot(g, r, 'day');
-        if (!calm) { const glare = clamp(1 - (t - i * .17) / .3, 0, 1); if (glare) { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = glare * .45; g.fillStyle = '#fffdf2'; g.fillRect(0, 0, cv.width, cv.height); } }
-        g.restore();
-      }
+    if (day) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      if (!allLit) lit.forEach((a, i) => { if (!a) return; const q = part(i); g.globalAlpha = a; g.drawImage(floor('day'), ...q, ...q); });
       world(g);
+      for (const m of S.machines) { const a = lit[third(m.sx, m.sy)]; if (a) { g.globalAlpha = a; machine(g, m, PAL.day, 'day'); } }
+      for (const pass of [true, false]) for (const r of poses) if (r.dead === pass) { const a = lit[third(r.x, r.y)]; if (a) { g.globalAlpha = a; robot(g, r, 'day'); } }
+      if (!calm) lit.forEach((a, i) => {
+        const glare = clamp(1 - (t - i * .17) / .3, 0, 1); if (!a || !glare) return;
+        g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = glare * .45; g.fillStyle = '#fffdf2'; g.fillRect(...part(i));
+      });
+      g.globalAlpha = 1; world(g);
       for (const q of reveal) if (t > q.at) {
         const u = clamp((t - q.at) / .28, 0, 1), qx = clamp(q.r.x, 22, L.w - 22), qy = clamp(q.r.y, 24, L.h - 20), z = calm ? 1.35 : 1.35 + Math.sin(u * Math.PI) * .9;
         g.strokeStyle = '#e5321e'; g.lineWidth = 3; g.setLineDash([7, 5]); g.beginPath(); g.arc(qx, qy, 25, clock, clock + TAU); g.stroke(); g.setLineDash([]);
@@ -365,7 +409,7 @@
     const mins = Math.min(360, Math.floor(S.t / C.NIGHT * 360)), text = String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
     if ($('clock').textContent !== text) { $('clock').textContent = text; $('fill').style.transform = 'scaleX(' + S.t / C.NIGHT + ')'; }
     if (S.t >= C.ORDER_FROM && !$('order').classList.contains('in')) $('order').classList.add('in', 'fresh');
-    $('cool').style.transform = 'scaleX(' + (1 - S.orderCool / C.ORDER_COOL) + ')';
+    const cool = 'scaleX(' + (1 - S.orderCool / C.ORDER_COOL).toFixed(3) + ')'; if (cool !== coolShown) $('cool').style.transform = coolShown = cool;
   }
 
   function frame(now) {
@@ -374,17 +418,24 @@
     clock += raw;
     if (mode === 'title') {
       const u = clock * .5; S.aim(S.L.w * (.5 + .4 * Math.sin(u * 1.3)), S.L.h * (.5 + .36 * Math.sin(u * .9 + 1)));
-      const h = document.querySelector('h1').getBoundingClientRect(), st = document.querySelector('h1').style;
-      st.setProperty('--lx', V.x + S.light.x * V.k - h.left + 'px'); st.setProperty('--ly', V.y + S.light.y * V.k - h.top + 'px'); st.setProperty('--lr', S.light.r * V.k + 'px');
     }
     if (mode === 'title' || mode === 'play') {
-      if (hold > 0) hold -= raw; else { acc += raw; while (acc >= DT && (mode === 'title' || mode === 'play')) { acc -= DT; S.step(); if (S.events.length) drain(); } }
+      if (hold > 0) hold -= raw; else { acc += raw; while (acc >= DT && (mode === 'title' || mode === 'play')) { acc -= DT; remember(); S.step(); if (S.events.length) drain(); } }
       if (mode === 'play') { if (S.events.length) drain(); coach(raw); hud(); }
     } else {
       overT += raw;
       if (mode === 'over') { hud(); reveal.forEach((q, i) => { if (!q.done && overT > q.at) { q.done = true; SFX.peek(i); kick(2); } }); if (overT > 1.75) endPanel(); }
     }
+    const running = mode === 'title' || mode === 'play', a = running ? clamp(acc / DT, 0, 1) : 1;
+    interpolate(a); aimLamp(running ? a : 0);
+    if (mode === 'title') lightTitle();
     animate(raw); draw();
+  }
+
+  /* The lamp also shines through the title's letters. */
+  function lightTitle() {
+    const h1 = document.querySelector('h1'), h = titleBox || (titleBox = h1.getBoundingClientRect());
+    h1.style.setProperty('--lx', Math.round(V.x + lamp.x * V.k - h.left) + 'px'); h1.style.setProperty('--ly', Math.round(V.y + lamp.y * V.k - h.top) + 'px'); h1.style.setProperty('--lr', Math.round(lamp.r * V.k) + 'px');
   }
 
   /* ---------- input ---------- */
@@ -437,7 +488,10 @@
     if (!document.hidden) return; if (snd.ctx) snd.ctx.suspend();
     if (mode === 'play') { paused = true; lead = null; $('resume').hidden = false; }
   });
-  addEventListener('resize', resize);
+  addEventListener('resize', () => {
+    resize();
+    if (paused) { interpolate(1); aimLamp(0); draw(); } // the loop draws nothing while paused, and the canvas was just wiped
+  });
 
   begin(true); for (let i = 0; i < 240; i++) S.step(); S.events.length = 0;
   requestAnimationFrame(frame);

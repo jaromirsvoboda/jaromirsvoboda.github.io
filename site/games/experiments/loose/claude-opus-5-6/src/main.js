@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const Sim = window.LooseSim, { DT, T } = Sim, $ = id => document.getElementById(id);
-  const canvas = $('c'), cx = canvas.getContext('2d'), body = document.body;
+  const canvas = $('c'), cx = canvas.getContext('2d', { alpha: false }), body = document.body;
   const CORAL = '#ff7a5c', HOT = '#ffc3a1', DEEP = '#c9432f', COLD = '#eaf4ff';
   const calmMedia = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
   const TAU = Math.PI * 2, clamp = (x, a, b) => x < a ? a : x > b ? b : x, mix = (a, b, x) => a + (b - a) * x;
@@ -10,7 +10,7 @@
   const query = new URLSearchParams(location.search);
 
   let W = 0, H = 0, dpr = 1, tall = false, F = { x: 0, y: 0, w: 1, h: 1 }, inset = { t: 0, b: 0, l: 0, r: 0 };
-  let g, s, look, mode = 'title', floor = null, clock = 0, runs = 0, endAt = 0, now0 = 0, bestScore = 0;
+  let g, s, look, mode = 'title', floor = null, dimFloor = null, clock = 0, runs = 0, endAt = 0, now0 = 0, bestScore = 0;
   let shake = 0, flash = 0, darkness = 0, view = 1, shownScore = 0;
   const bits = [], rings = [], floats = [];
   try { bestScore = +localStorage.getItem('loose-best-claude-opus-5-6') || 0; } catch (e) { /* private mode */ }
@@ -66,17 +66,18 @@
     drawFloor(); outside = null;
   }
   function resize() {
+    const oldW = W, oldH = H;
     W = innerWidth; H = innerHeight; dpr = Math.min(2, devicePixelRatio || 1);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     tall = H > W; readInsets(); box(); place();
-    if (mode === 'title') fresh(false);
+    if (mode === 'title' && (W !== oldW || H !== oldH)) fresh(false); // a change of sharpness alone keeps the demo going
   }
 
   /* ---------- the floor plan, drawn once per layout ---------- */
   function drawFloor() {
-    floor = document.createElement('canvas'); floor.width = canvas.width; floor.height = canvas.height;
-    const c = floor.getContext('2d'), m = s.map, r = Sim.rng(s.seed + 99); c.scale(dpr, dpr);
-    c.fillStyle = '#081125'; c.fillRect(0, 0, W, H);
+    floor = document.createElement('canvas'); floor.width = canvas.width; floor.height = canvas.height; dimFloor = null;
+    const c = floor.getContext('2d', { alpha: false }), m = s.map, r = Sim.rng(s.seed + 99);
+    c.fillStyle = '#081125'; c.fillRect(0, 0, floor.width, floor.height); c.scale(dpr, dpr);
     const rect = (u, v, w, h) => { const x0 = PX(u, v), y0 = PY(u, v), x1 = PX(u + w, v + h), y1 = PY(u + w, v + h); return [Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)]; };
     // Street outside: sparse paving.
     c.fillStyle = 'rgba(120,150,210,.10)';
@@ -124,6 +125,12 @@
       for (const e of ends) { if (e[0] > from + 0.01) { c.moveTo(PX(a[0] + dx * from, a[1] + dy * from), PY(a[0] + dx * from, a[1] + dy * from)); c.lineTo(PX(a[0] + dx * e[0], a[1] + dy * e[0]), PY(a[0] + dx * e[0], a[1] + dy * e[0])); } from = Math.max(from, e[1]); }
       c.stroke();
     });
+  }
+  function dimmed() { // the floor while lying low, painted once
+    if (dimFloor) return dimFloor;
+    dimFloor = document.createElement('canvas'); dimFloor.width = floor.width; dimFloor.height = floor.height;
+    const c = dimFloor.getContext('2d', { alpha: false }); c.drawImage(floor, 0, 0); c.fillStyle = 'rgba(4,8,22,.5)'; c.fillRect(0, 0, floor.width, floor.height);
+    return dimFloor;
   }
   function round(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
 
@@ -291,15 +298,23 @@
   /* ---------- drawing ---------- */
   function links() {
     const N = s.map.nodes, packet = clock * 0.35;
-    for (const l of s.map.links) {
-      const a = look[l.a], b = look[l.b], up = N[l.b].uplink, hold = s.owned[l.a] && s.owned[l.b];
-      const open = !hold && (s.owned[l.a] || s.owned[l.b]);
-      cx.strokeStyle = open ? 'rgba(190,212,255,.55)' : 'rgba(130,160,220,.30)'; cx.lineWidth = open ? 2 : 1.6;
-      if (up) cx.setLineDash([3, 6]); cx.beginPath(); cx.moveTo(a.x, a.y); cx.lineTo(b.x, b.y); cx.stroke(); cx.setLineDash([]);
-      if (!hold && !up) { const q = (packet * (0.7 + (l.id % 5) * 0.16) + l.id * 0.37) % 1.6; if (q < 1) { const z = l.id % 2 ? q : 1 - q; cx.fillStyle = 'rgba(190,212,255,.75)'; cx.beginPath(); cx.arc(mix(a.x, b.x, z), mix(a.y, b.y, z), 1.9, 0, TAU); cx.fill(); } }
+    // Cables of one kind go into one path: a few strokes instead of one for every cable.
+    const held = l => s.owned[l.a] && s.owned[l.b], open = l => !held(l) && (s.owned[l.a] || s.owned[l.b]);
+    const cable = l => { const a = look[l.a], b = look[l.b]; cx.moveTo(a.x, a.y); cx.lineTo(b.x, b.y); };
+    for (const lit of [false, true]) {
+      cx.strokeStyle = lit ? 'rgba(190,212,255,.55)' : 'rgba(130,160,220,.30)'; cx.lineWidth = lit ? 2 : 1.6;
+      cx.beginPath(); for (const l of s.map.links) if (!N[l.b].uplink && !!open(l) === lit) cable(l); cx.stroke();
+      cx.setLineDash([3, 6]); cx.beginPath(); for (const l of s.map.links) if (N[l.b].uplink && !!open(l) === lit) cable(l); cx.stroke(); cx.setLineDash([]);
     }
+    cx.fillStyle = 'rgba(190,212,255,.75)'; cx.beginPath();
+    for (const l of s.map.links) if (!held(l) && !N[l.b].uplink) {
+      const q = (packet * (0.7 + (l.id % 5) * 0.16) + l.id * 0.37) % 1.6; if (q >= 1) continue;
+      const a = look[l.a], b = look[l.b], z = l.id % 2 ? q : 1 - q, x = mix(a.x, b.x, z), y = mix(a.y, b.y, z);
+      cx.moveTo(x + 1.9, y); cx.arc(x, y, 1.9, 0, TAU);
+    }
+    cx.fill();
     for (const l of s.map.links) if (s.owned[l.a] && s.owned[l.b]) tendril(look[l.a], look[l.b], 1, l.id, false);
-    for (const x of s.tendrils) tendril(look[x.from], look[x.to], x.p, x.link, true, x.dash);
+    for (const x of s.tendrils) tendril(look[x.from], look[x.to], shown(x, x.p), x.link, true, x.dash);
     for (const id of s.queue) { const from = N[id].adj.find(e => s.tendrils.some(x => x.to === e.to) || s.queue.includes(e.to)); if (!from) continue; const a = look[from.to], b = look[id]; cx.setLineDash([2, 7]); cx.lineDashOffset = -clock * 26; cx.strokeStyle = CORAL; cx.lineWidth = 2.5; cx.beginPath(); cx.moveTo(a.x, a.y); cx.lineTo(b.x, b.y); cx.stroke(); cx.setLineDash([]); cx.beginPath(); cx.arc(b.x, b.y, R0 * 1.5, 0, TAU); cx.stroke(); }
   }
   function tendril(a, b, p, k, tip, dash) {
@@ -363,29 +378,29 @@
     cx.fillStyle = c ? HOT : '#dfeaff'; cx.font = '800 ' + Math.round(k * 1.05) + 'px "Avenir Next","Segoe UI",Ubuntu,Cantarell,Roboto,sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText('\u00d72', 0, 1);
     for (let i = 0; i < 3; i++) { const p = (clock * 0.7 + i / 3) % 1; cx.globalAlpha = (1 - p) * 0.9; cx.lineWidth = 2.2; cx.beginPath(); cx.arc(0, 0, k * (1.35 + p * 1.0), a - 0.55, a + 0.55); cx.stroke(); }
     cx.globalAlpha = 1; cx.restore();
-    if (s.dash) { cx.strokeStyle = HOT; cx.lineWidth = 4; cx.lineCap = 'round'; cx.beginPath(); cx.arc(o.x, o.y, k * 1.65, -Math.PI / 2, -Math.PI / 2 + TAU * s.dash.p); cx.stroke(); }
+    if (s.dash) { cx.strokeStyle = HOT; cx.lineWidth = 4; cx.lineCap = 'round'; cx.beginPath(); cx.arc(o.x, o.y, k * 1.65, -Math.PI / 2, -Math.PI / 2 + TAU * shown(s.dash, s.dash.p)); cx.stroke(); }
   }
   // Which way a sweep runs on this screen, as a unit vector, and where its front is.
   function frame(sw) {
-    const alongY = (sw.kind === 'u') === tall;
-    if (!alongY) return { v: false, d: sw.dir, p: sw.kind === 'u' ? PX(sw.f, 0) : PX(0, sw.f) };
-    return { v: true, d: sw.kind === 'u' ? -sw.dir : sw.dir, p: sw.kind === 'u' ? PY(sw.f, 0) : PY(0, sw.f) };
+    const alongY = (sw.kind === 'u') === tall, f = shown(sw, sw.f);
+    if (!alongY) return { v: false, d: sw.dir, p: sw.kind === 'u' ? PX(f, 0) : PX(0, f) };
+    return { v: true, d: sw.kind === 'u' ? -sw.dir : sw.dir, p: sw.kind === 'u' ? PY(f, 0) : PY(0, f) };
   }
   function sweep(sw) {
-    const urgent = 1 - sw.wait / sw.warn;
+    const wait = shownWait(sw), urgent = 1 - wait / sw.warn;
     if (sw.kind === 'ring') {
       const x = PX(sw.u, sw.v), y = PY(sw.u, sw.v), sx = (tall ? F.w / s.map.S : F.w / s.map.L), sy = (tall ? F.h / s.map.L : F.h / s.map.S);
-      if (sw.wait > 0) {
+      if (wait > 0) {
         cx.strokeStyle = COLD; for (let i = 0; i < 3; i++) { const p = 1 - ((clock * 1.3 + i / 3) % 1); cx.globalAlpha = (1 - p) * 0.9; cx.lineWidth = 2.5; cx.beginPath(); cx.arc(x, y, 10 + p * 62, 0, TAU); cx.stroke(); }
         cx.globalAlpha = 1; cx.lineWidth = 4; cx.beginPath(); cx.arc(x, y, 15, -Math.PI / 2, -Math.PI / 2 + TAU * urgent); cx.stroke(); cx.fillStyle = COLD; cx.beginPath(); cx.arc(x, y, 5 + 2 * Math.sin(clock * 14), 0, TAU); cx.fill(); return;
       }
-      const f = Math.max(1, sw.f), tail = Math.min(f, 150); cx.save(); cx.translate(x, y); cx.scale(sx, sy);
+      const f = Math.max(1, shown(sw, sw.f)), tail = Math.min(f, 150); cx.save(); cx.translate(x, y); cx.scale(sx, sy);
       const q = cx.createRadialGradient(0, 0, f - tail, 0, 0, f); q.addColorStop(0, 'rgba(210,230,255,0)'); q.addColorStop(1, 'rgba(225,240,255,.42)'); cx.fillStyle = q; cx.beginPath(); cx.arc(0, 0, f, 0, TAU); cx.arc(0, 0, f - tail, 0, TAU, true); cx.fill();
       cx.strokeStyle = 'rgba(220,236,255,.4)'; cx.lineWidth = 15; cx.beginPath(); cx.arc(0, 0, f, 0, TAU); cx.stroke(); cx.strokeStyle = '#fff'; cx.lineWidth = 5; cx.stroke(); cx.restore(); return;
     }
     const m = frame(sw); cx.save(); if (m.v) { cx.translate(0, H * 0); cx.transform(0, 1, 1, 0, 0, 0); }   // now x is the direction of travel
     const span = m.v ? W : H, far = m.v ? H : W, lo = 0, hi = m.v ? W : H;
-    if (sw.wait > 0) {
+    if (wait > 0) {
       const edge = m.v ? (m.d > 0 ? F.y - 14 : F.y + F.h + 14) : (m.d > 0 ? 0 : W), wide = 80 + 40 * urgent, gr = cx.createLinearGradient(edge, 0, edge + m.d * wide, 0), a = 0.35 + 0.35 * urgent + (calmMedia.matches ? 0 : 0.15 * Math.sin(clock * 12));
       gr.addColorStop(0, 'rgba(225,240,255,' + a + ')'); gr.addColorStop(1, 'rgba(225,240,255,0)'); cx.fillStyle = gr; cx.fillRect(Math.min(edge, edge + m.d * wide), lo, wide, hi - lo);
       cx.strokeStyle = COLD; cx.lineWidth = 4; cx.lineCap = 'round'; const n = Math.max(3, Math.round((hi - lo) / 130)), run = (clock * 1.5) % 1;
@@ -426,25 +441,29 @@
       pts.sort((a, b) => a.d - b.d); pts.forEach((p, i) => { let b = u, bd = p.d; for (let j = 0; j < i; j++) { const q = pts[j], d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; b = q; } } p.from = b; p.at = (b.at || 0) + 0.06 + bd / far * 2.6; }); outside = pts;
     }
     cx.lineCap = 'round';
-    for (const p of outside) { const q = clamp((t - 0.25 - (p.from.at || 0)) / (p.at - (p.from.at || 0)), 0, 1); cx.strokeStyle = 'rgba(130,160,220,.22)'; cx.lineWidth = 4; cx.beginPath(); cx.moveTo(p.from.x, p.from.y); cx.lineTo(p.x, p.y); cx.stroke(); if (q > 0) { cx.strokeStyle = CORAL; cx.lineWidth = 9; cx.beginPath(); cx.moveTo(p.from.x, p.from.y); cx.lineTo(mix(p.from.x, p.x, q), mix(p.from.y, p.y, q)); cx.stroke(); } }
+    cx.strokeStyle = 'rgba(130,160,220,.22)'; cx.lineWidth = 4; cx.beginPath(); for (const p of outside) { cx.moveTo(p.from.x, p.from.y); cx.lineTo(p.x, p.y); } cx.stroke();
+    cx.strokeStyle = CORAL; cx.lineWidth = 9; cx.beginPath();
+    for (const p of outside) { const q = clamp((t - 0.25 - (p.from.at || 0)) / (p.at - (p.from.at || 0)), 0, 1); if (q > 0) { cx.moveTo(p.from.x, p.from.y); cx.lineTo(mix(p.from.x, p.x, q), mix(p.from.y, p.y, q)); } }
+    cx.stroke();
     for (const p of outside) { const on = clamp((t - 0.25 - p.at) * 5, 0, 1); if (on) glow(CORAL, p.x, p.y, p.s * 4.5, 0.6 * on); cx.fillStyle = on ? CORAL : '#1c3466'; cx.strokeStyle = on ? HOT : '#48659f'; cx.lineWidth = 4; const k = p.s * (1 + 0.5 * Math.sin(on * Math.PI)); round(cx, p.x - k, p.y - k, k * 2, k * 2, 6); cx.fill(); cx.stroke(); }
   }
   function breath() { // how long the dark is still safe, drawn round the finger
     if (!s.hiding || s.over) return;
     let p = [...pointers.values()].find(q => q.mode === 'hide'); if (!p) p = mouse || { x: W / 2, y: H - 120 }; p = { x: clamp(p.x, 50, W - 50), y: clamp(p.y, 50, H - 50) };
-    const left = clamp(1 - s.dark / T.breath, 0, 1), r = 44; cx.lineCap = 'round'; cx.lineWidth = 6; cx.strokeStyle = 'rgba(160,185,235,.25)'; cx.beginPath(); cx.arc(p.x, p.y, r, 0, TAU); cx.stroke();
+    const left = clamp(1 - mix(wasDark, s.dark, between) / T.breath, 0, 1), r = 44; cx.lineCap = 'round'; cx.lineWidth = 6; cx.strokeStyle = 'rgba(160,185,235,.25)'; cx.beginPath(); cx.arc(p.x, p.y, r, 0, TAU); cx.stroke();
     if (left > 0) { cx.strokeStyle = left < 0.35 ? '#fff' : '#a9c4ff'; cx.beginPath(); cx.arc(p.x, p.y, r, -Math.PI / 2, -Math.PI / 2 + TAU * left); cx.stroke(); }
     else { cx.save(); cx.translate(p.x, p.y); cx.rotate(clock * 5); cx.strokeStyle = '#fff'; cx.setLineDash([9, 9]); cx.beginPath(); cx.arc(0, 0, r, 0, TAU); cx.stroke(); cx.restore(); }
   }
   function draw(dt) {
-    cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.fillStyle = '#081125'; cx.fillRect(0, 0, W, H);
     const won = s.over === 'escaped' && mode === 'end', t = clock - endAt;
-    cx.save();
-    if (shake > 0.2) cx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
-    if (won) { const k = mix(1, 0.27, ease((t - 0.1) / 2.6)); cx.translate(W / 2, H / 2); cx.scale(k, k); cx.translate(-W / 2, -H / 2); }
-    cx.drawImage(floor, 0, 0, W, H);
-    if (won) drawOutside(t);
-    if (darkness > 0.01) { cx.fillStyle = 'rgba(4,8,22,' + 0.5 * darkness + ')'; cx.fillRect(-20, -20, W + 40, H + 40); }
+    const shaking = shake > 0.2, sx = shaking ? (Math.random() - 0.5) * shake : 0, sy = shaking ? (Math.random() - 0.5) * shake : 0;
+    cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (won || shaking) { cx.fillStyle = '#081125'; cx.fillRect(0, 0, W, H); } // otherwise the floor covers everything
+    cx.save(); cx.translate(sx, sy);
+    const dim = !won && darkness > 0.99;
+    if (won) { const k = mix(1, 0.27, ease((t - 0.1) / 2.6)); cx.translate(W / 2, H / 2); cx.scale(k, k); cx.translate(-W / 2, -H / 2); cx.drawImage(floor, 0, 0, W, H); drawOutside(t); }
+    else { cx.save(); cx.setTransform(1, 0, 0, 1, Math.round(sx * dpr), Math.round(sy * dpr)); cx.drawImage(dim ? dimmed() : floor, 0, 0); cx.restore(); } // pixel for pixel: the cheapest copy
+    if (darkness > 0.01 && !dim) { cx.fillStyle = 'rgba(4,8,22,' + 0.5 * darkness + ')'; cx.fillRect(-20, -20, W + 40, H + 40); }
     links(); s.map.nodes.forEach(machine);
     if (!won) s.sweeps.forEach(sweep);
     for (const r of rings) { const q = r.t / r.life; cx.globalAlpha = 1 - q; cx.strokeStyle = r.col; cx.lineWidth = r.w * (1 - q * 0.6); cx.beginPath(); cx.arc(r.x, r.y, r.r * (0.35 + 0.65 * ease(q)), 0, TAU); cx.stroke(); }
@@ -458,6 +477,16 @@
 
   /* ---------- the loop ---------- */
   let accT = 0;
+  /* The rules move in steps of 1/60 s and the screen refreshes on its own schedule, so what the rules
+     move (tendrils, searchlights, the breath) is drawn between the last two steps. */
+  const was = new WeakMap(), waited = new WeakMap(); let wasDark = 0, between = 1;
+  function remember() {
+    wasDark = s.dark;
+    for (const x of s.tendrils) was.set(x, x.p);
+    for (const w of s.sweeps) { was.set(w, w.f); waited.set(w, w.wait); }
+  }
+  const shown = (o, now) => { const p = was.get(o); return p === undefined ? now : mix(p, now, between); };
+  const shownWait = w => { const p = waited.get(w); return p === undefined ? w.wait : mix(p, w.wait, between); };
   function titlePlay() { // behind the title the thing is already at it
     if (s.over || s.t > 60) { fresh(false); return; }
     demo -= DT;
@@ -468,7 +497,8 @@
     clock += dt;
     if (mode === 'play') applyHide();
     accT = Math.min(accT + dt, 0.1);
-    while (accT >= DT) { accT -= DT; if (mode === 'title') titlePlay(); if (mode === 'play' || mode === 'title') { g.step(); pump(); } }
+    while (accT >= DT) { accT -= DT; if (mode === 'title') titlePlay(); if (mode === 'play' || mode === 'title') { remember(); g.step(); pump(); } }
+    between = mode === 'end' ? 1 : clamp(accT / DT, 0, 1);
     if (mode === 'end') for (const w of s.sweeps) if (w.live) w.f += w.dir * w.speed * dt;   // the light carries on without you
     darkness += ((s.hiding && !s.over ? 1 : 0) - darkness) * Math.min(1, dt * 22);
     if (s.over === 'unplugged') darkness = Math.min(1, darkness + dt * 6);
@@ -499,7 +529,7 @@
   }
   let slow = 0, frames = 0;
   function tick(now) {
-    const dt = Math.min(0.05, Math.max(0, (now - now0) / 1000)); now0 = now; frames++; slow = Math.max(slow * 0.99, dt);
+    const dt = Math.min(0.1, Math.max(0, (now - now0) / 1000)); now0 = now; frames++; slow = Math.max(slow * 0.99, dt);
     if (!paused) update(dt);
     draw(dt); requestAnimationFrame(tick);
   }

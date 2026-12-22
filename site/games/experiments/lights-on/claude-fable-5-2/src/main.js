@@ -3,7 +3,7 @@
   'use strict';
   var L = window.LightsOn, C = L.C;
   var $ = function (id) { return document.getElementById(id); };
-  var canvas = $('floor'), ctx = canvas.getContext('2d');
+  var canvas = $('floor'), ctx = canvas.getContext('2d', { alpha: false }), elFlash = $('flash');
   var elScore = $('score'), elClock = $('clock'), elNight = $('night-fill'), elHint = $('hint'), elOrder = $('order'),
     elOrderCd = elOrder.querySelector('.cd'), elTitle = $('title'), elEnd = $('end'), elMute = $('mute'), elBreakers = $('breakers').children;
   var calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -17,6 +17,7 @@
   var lastInput = -10, usedTouch = false;
   var parts = [], floats = [], rings = [], husks = [], bolts = [];
   var angles = {}, born = {};
+  var at = {}, frameDt = 0;      // where each robot was one step ago and where it is drawn now
   var shake = 0, flash = 0, flashColor = '255,255,255', dark = 0.9, shownMoney = 0;
   var best = 0, seedBase = (Date.now() % 100000) + 1, runs = 0;
   var hints = {}, hintUntil = 0, hintKey = '', orderUnlocked = false;
@@ -39,6 +40,7 @@
     V.ox = x + (w - wd * V.sc) / 2; V.oy = y + (h - hd * V.sc) / 2;
     // on a short, wide screen the order button sits to the right of the floor
     if (short) V.ox = Math.max(x, Math.min(V.ox, V.w - sr - 140 - wd * V.sc));
+    resetPaint();
   }
   function SX(x, y) { return V.ox + (V.land ? y : x) * V.sc; }
   function SY(x, y) { return V.oy + (V.land ? x : y) * V.sc; }
@@ -193,7 +195,7 @@
     audioStart(); sfx.start();
     runs++;
     sim = L.create(m ? Number(m[1]) + runs - 1 : seedBase + runs * 7919);
-    phase = 'play'; phaseT = 0; acc = 0;
+    phase = 'play'; phaseT = 0; acc = 0; at = {}; bgKey = -1;
     parts.length = floats.length = rings.length = husks.length = bolts.length = 0;
     angles = {}; born = {}; hints = {}; hintKey = ''; orderUnlocked = false; shownMoney = 0; dark = 0.9;
     elHint.classList.remove('show');
@@ -230,7 +232,7 @@
 
   /* ---------- input ---------- */
   var touch = null;
-  function pointerPos(e) { var r = canvas.getBoundingClientRect(); return { px: e.clientX - r.left, py: e.clientY - r.top }; }
+  function pointerPos(e) { return { px: e.clientX, py: e.clientY }; }   // the canvas fills the window; its shake must not move the aim
   function aim(p) {
     var w = toWorld(p.px, p.py);
     light.tx = clamp(w.x, 0, C.W); light.ty = clamp(w.y, 0, C.H); lastInput = clock;
@@ -347,10 +349,11 @@
       acc = Math.min(acc + dt, 0.1);
       while (acc >= C.DT) {
         L.setLight(sim, light.x, light.y);
+        remember();
         L.step(sim); drain(); acc -= C.DT;
+        effects();             // per step, so a faster screen does not make more sparks
         if (phase !== 'title' && phase !== 'play') break;
       }
-      effects();
       teach();
     }
     if (phase === 'reveal') {
@@ -379,6 +382,23 @@
     for (i2 = husks.length - 1; i2 >= 0; i2--) { if (clock - husks[i2].t > husks[i2].life) husks.splice(i2, 1); }
     shake = Math.max(0, shake - dt * 40); flash = Math.max(0, flash - dt * 5);
     hud(dt);
+  }
+
+  /* The simulation moves in steps of 1/60 s; robots are drawn between the last two of them. */
+  function remember() {
+    for (var i = 0; i < sim.robots.length; i++) {
+      var r = sim.robots[i], p = at[r.id] || (at[r.id] = { px: 0, py: 0, x: 0, y: 0 });
+      p.px = r.x; p.py = r.y;
+    }
+  }
+  function place() {
+    var k = phase === 'title' || phase === 'play' ? clamp(acc / C.DT, 0, 1) : 1;
+    for (var i = 0; i < sim.robots.length; i++) {
+      var r = sim.robots[i], p = at[r.id];
+      if (!p) p = at[r.id] = { px: r.x, py: r.y, x: 0, y: 0 };
+      var dx = r.x - p.px, dy = r.y - p.py, t = dx * dx + dy * dy > 4 ? 1 : k;   // a jump is not a walk
+      p.x = p.px + dx * t; p.y = p.py + dy * t;
+    }
   }
 
   /* sparks, smoke and crackle that follow from the state rather than from single events */
@@ -491,10 +511,11 @@
   }
 
   function drawRobot(r, alphaOutline) {
-    var u = V.sc, x = SX(r.x, r.y), y = SY(r.x, r.y), want = screenAngle(r.hx, r.hy), a = angles[r.id];
+    var u = V.sc, p = at[r.id], x = SX(p.x, p.y), y = SY(p.x, p.y), want = screenAngle(r.hx, r.hy), a = angles[r.id];
     if (a == null) a = want;
     var da = Math.atan2(Math.sin(want - a), Math.cos(want - a));
-    a += da * 0.25; angles[r.id] = a;
+    if (alphaOutline == null) a += da * (1 - Math.exp(-frameDt * 17));
+    angles[r.id] = a;
     var age = clock - (born[r.id] || -9), pop = age < 0.35 ? 0.6 + 0.4 * Math.sin(age / 0.35 * Math.PI / 2) + 0.25 * Math.sin(age / 0.35 * Math.PI) : 1;
     ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.scale(pop, pop);
     if (alphaOutline != null) {
@@ -560,12 +581,120 @@
     }
   }
 
+  /* ---------- repainting only what changed ----------
+     The floor is painted once onto its own canvas. Each frame the tiles that hold something moving,
+     now or in the last frame, are copied back from it and everything in them is drawn again. Whatever
+     draw() paints must lie inside a tile marked by markAll(), or it leaves a trail. */
+  var TILE = 32, cols = 0, rows = 0, tiles, stale;
+  var bg = document.createElement('canvas'), bgCtx = bg.getContext('2d', { alpha: false }), bgKey = -1;
+  var paintedDark = -1, pool = null, warmth = null, poolKey = '', warmKey = '', glow = null, shifted = '', flashed = '';
+  function resetPaint() {
+    cols = Math.ceil(canvas.width / TILE); rows = Math.ceil(canvas.height / TILE);
+    tiles = new Uint8Array(cols * rows); stale = new Uint8Array(cols * rows);
+    bg.width = canvas.width; bg.height = canvas.height;
+    bgKey = -1; poolKey = warmKey = '';
+  }
+  function paintFloor() {
+    var key = 0;
+    for (var i = 0; i < sim.machines.length; i++) if (sim.machines[i].broken) key |= 1 << i;
+    if (key === bgKey) return false;
+    bgKey = key;
+    var main = ctx; ctx = bgCtx; ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0); drawFloor(); ctx = main;
+    return true;
+  }
+  function markBox(x0, y0, x1, y1) {
+    var k = V.dpr / TILE;
+    var i0 = Math.max(0, Math.floor((x0 - 3) * k)), i1 = Math.min(cols - 1, Math.floor((x1 + 3) * k));
+    var j1 = Math.min(rows - 1, Math.floor((y1 + 3) * k));
+    for (var j = Math.max(0, Math.floor((y0 - 3) * k)); j <= j1; j++) for (var i = i0; i <= i1; i++) tiles[j * cols + i] = 1;
+  }
+  function mark(x, y, r) { markBox(x - r, y - r, x + r, y + r); }
+  function markAll() {
+    var u = V.sc, i, r, p;
+    mark(SX(light.x, light.y), SY(light.x, light.y), C.LIGHT_R * u * (1 + 0.1 * light.pulse) * 1.3);
+    for (i = 0; i < sim.machines.length; i++) {
+      var mc = sim.machines[i];
+      mark(SX(mc.x, mc.y), SY(mc.x, mc.y), (mc.att > 0 ? 14.5 : 9.6) * u);
+    }
+    for (i = 0; i < sim.robots.length; i++) {
+      r = sim.robots[i]; p = at[r.id];
+      mark(SX(p.x, p.y), SY(p.x, p.y), (phase === 'reveal' || phase === 'end') && r.sab ? 7 * u : 5.2 * u);
+      if (r.mode === 'work' && r.target >= 0 && r.sab) {
+        var mm = sim.machines[r.target], cx = p.x + (mm.x - p.x) * 0.38, cy = p.y + (mm.y - p.y) * 0.38;
+        mark(SX(cx, cy), SY(cx, cy), 9 * u);
+      }
+    }
+    for (i = 0; i < husks.length; i++) {
+      var h = husks[i];
+      mark(SX(h.x, h.y), SY(h.x, h.y), (h.bad ? 6.2 : 4.4) * u);
+      if (!h.bad) mark(SX(h.bx, h.by), SY(h.bx, h.by), 2.4 * u);
+    }
+    for (i = 0; i < parts.length; i++) {
+      p = parts[i];
+      var reach = p.spark ? (Math.abs(p.vx) + Math.abs(p.vy)) * 0.05 + p.size : p.box ? p.size * 1.1 : p.size;
+      mark(SX(p.x, p.y), SY(p.x, p.y), reach * u + 1);
+    }
+    for (i = 0; i < rings.length; i++) {
+      var q = rings[i];
+      mark(SX(q.x, q.y), SY(q.x, q.y), q.r1 * u + q.w * Math.max(1, u * 0.25) / 2 + 1);
+    }
+    for (i = 0; i < bolts.length; i++) mark(SX(bolts[i].x, bolts[i].y), SY(bolts[i].x, bolts[i].y), 11 * u);
+    for (i = 0; i < floats.length; i++) {
+      var f = floats[i], fs = Math.max(15, (f.big ? 4.4 : 3) * u) * 1.1, half = fs * f.text.length * 0.4 + 6;
+      var fx = clamp(SX(f.x, f.y), 40, V.w - 40), fy = SY(f.x, f.y) - (1 - f.life / 1.3) * 9 * u - (V.land ? 5 * u : 0);
+      markBox(fx - half, fy - fs * 0.8 - 6, fx + half, fy + fs * 0.8 + 6);
+    }
+  }
+  /* Runs of tiles that need repainting, as one path in canvas pixels; with copy, the floor is put back too.
+     hole is a square [left, top, size] left out of the path. */
+  function repaintPath(copy, hole) {
+    ctx.beginPath();
+    for (var j = 0; j < rows; j++) {
+      for (var i = 0; i < cols; i++) {
+        var n = j * cols + i;
+        if (!tiles[n] && !stale[n]) continue;
+        var from = i;
+        while (i + 1 < cols && (tiles[n + 1] || stale[n + 1])) { i++; n++; }
+        var x = from * TILE, y = j * TILE, w = Math.min((i + 1) * TILE, canvas.width) - x, h = Math.min(y + TILE, canvas.height) - y;
+        if (copy) ctx.drawImage(bg, x, y, w, h, x, y, w, h);
+        if (!hole) { ctx.rect(x, y, w, h); continue; }
+        var top = Math.max(y, hole[1]), bottom = Math.min(y + h, hole[1] + hole[2]);
+        if (top >= bottom) { ctx.rect(x, y, w, h); continue; }
+        if (top > y) ctx.rect(x, y, w, top - y);
+        if (bottom < y + h) ctx.rect(x, bottom, w, y + h - bottom);
+        var left = Math.min(x + w, hole[0]), right = Math.max(x, hole[0] + hole[2]);
+        if (left > x) ctx.rect(x, top, left - x, bottom - top);
+        if (right < x + w) ctx.rect(right, top, x + w - right, bottom - top);
+      }
+    }
+  }
+  /* A radial gradient painted once into a square picture, to be copied instead of computed.
+     With flat, the square is filled with that colour and the gradient cuts into it, so that its corners
+     come out exactly as the same colour filled straight onto the canvas and no edge shows. */
+  function radial(radius, stops, flat) {
+    var c = document.createElement('canvas'), size = Math.max(1, Math.ceil(radius) * 2), g = c.getContext('2d');
+    c.width = c.height = size;
+    var gr = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, radius);
+    for (var i = 0; i < stops.length; i++) gr.addColorStop(stops[i][0], stops[i][1]);
+    if (flat) { g.fillStyle = flat; g.fillRect(0, 0, size, size); g.globalCompositeOperation = 'destination-out'; }
+    g.fillStyle = gr; g.fillRect(0, 0, size, size);
+    return c;
+  }
   function draw() {
-    var u = V.sc, i, r, d;
-    ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
+    var u = V.sc, i, r, d, p;
+    place();
+    // the shake moves the whole canvas, so nothing has to be repainted for it
+    var move = shake > 0.1 ? 'translate(' + (rnd(-1, 1) * shake * 0.5).toFixed(2) + 'px,' + (rnd(-1, 1) * shake * 0.5).toFixed(2) + 'px)' : '';
+    if (move !== shifted) canvas.style.transform = shifted = move;
+
+    var everything = paintFloor() || Math.abs(dark - paintedDark) > 0.003;
+    if (everything) paintedDark = dark;
+    var swap = stale; stale = tiles; tiles = swap; tiles.fill(everything ? 1 : 0);
+    markAll();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    repaintPath(true);
     ctx.save();
-    if (shake > 0.1) ctx.translate(rnd(-1, 1) * shake * 0.5, rnd(-1, 1) * shake * 0.5);
-    drawFloor();
+    ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     for (i = 0; i < husks.length; i++) drawHusk(husks[i], false);
     drawParts(false);
     for (i = 0; i < sim.machines.length; i++) drawMachine(sim.machines[i]);
@@ -573,23 +702,40 @@
 
     // darkness with one soft-edged pool of sodium light
     var lx = SX(light.x, light.y), ly = SY(light.x, light.y), R = C.LIGHT_R * u * (1 + 0.1 * light.pulse);
-    var g = ctx.createRadialGradient(lx, ly, 0, lx, ly, R * 1.14);
-    g.addColorStop(0, 'rgba(8,5,3,0)'); g.addColorStop(0.72, 'rgba(8,5,3,' + (dark * 0.08) + ')'); g.addColorStop(0.9, 'rgba(8,5,3,' + (dark * 0.55) + ')'); g.addColorStop(1, 'rgba(8,5,3,' + dark + ')');
-    ctx.fillStyle = g; ctx.fillRect(-20, -20, V.w + 40, V.h + 40);
+    var shade = paintedDark;   // the tiles left alone were darkened by this much, so all the others are too
+    var R0 = C.LIGHT_R * u * V.dpr, key = R0 + ' ' + shade;
+    if (key !== poolKey) {
+      poolKey = key;
+      // how much of the darkness is taken away, from the middle of the light to its edge
+      pool = radial(R0 * 1.14, [[0, 'rgba(0,0,0,1)'], [0.72, 'rgba(0,0,0,0.92)'], [0.9, 'rgba(0,0,0,0.45)'], [1, 'rgba(0,0,0,0)']], 'rgba(8,5,3,' + shade + ')');
+    }
+    key = String(R0);
+    if (key !== warmKey) {
+      warmKey = key;
+      warmth = radial(R0 * 1.3, [[0, 'rgba(255,176,64,0.55)'], [0.75, 'rgba(255,160,50,0.3025)'], [1, 'rgba(255,150,40,0)']]);
+    }
+    if (!glow) glow = radial(64, [[0, 'rgba(255,210,120,0.5)'], [1, 'rgba(255,120,40,0)']]);
+    // both pictures are copied to whole canvas pixels; they only grow during a zap's pulse
+    var grow = R / (C.LIGHT_R * u), cx0 = lx * V.dpr, cy0 = ly * V.dpr, side = Math.round(pool.width * grow);
+    var hole = [Math.round(cx0 - side / 2), Math.round(cy0 - side / 2), side];
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    repaintPath(false, hole);
+    ctx.fillStyle = 'rgba(8,5,3,' + shade + ')'; ctx.fill();
+    ctx.drawImage(pool, hole[0], hole[1], side, side);
     ctx.globalCompositeOperation = 'lighter';
-    g = ctx.createRadialGradient(lx, ly, 0, lx, ly, R * 1.3);
-    var warm = 0.2 + 0.35 * light.pulse;
-    g.addColorStop(0, 'rgba(255,176,64,' + warm + ')'); g.addColorStop(0.75, 'rgba(255,160,50,' + warm * 0.55 + ')'); g.addColorStop(1, 'rgba(255,150,40,0)');
-    ctx.fillStyle = g; ctx.fillRect(lx - R * 1.3, ly - R * 1.3, R * 2.6, R * 2.6);
-    if (phase === 'reveal' || phase === 'end') { ctx.fillStyle = 'rgba(255,170,70,' + (0.9 - dark) * 0.12 + ')'; ctx.fillRect(0, 0, V.w, V.h); }
+    var side2 = Math.round(warmth.width * grow);
+    ctx.globalAlpha = (0.2 + 0.35 * light.pulse) / 0.55;
+    ctx.drawImage(warmth, Math.round(cx0 - side2 / 2), Math.round(cy0 - side2 / 2), side2, side2);
+    ctx.globalAlpha = 1;
+    if (phase === 'reveal' || phase === 'end') { repaintPath(false); ctx.fillStyle = 'rgba(255,170,70,' + (0.9 - shade) * 0.12 + ')'; ctx.fill(); }
+    ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     // glow of sparks
     for (i = 0; i < sim.robots.length; i++) {
       r = sim.robots[i];
       if (r.mode !== 'work' || r.target < 0 || !r.sab) continue;
-      var mm = sim.machines[r.target], cx = r.x + (mm.x - r.x) * 0.38, cy = r.y + (mm.y - r.y) * 0.38, gr = (5 + 4 * Math.random()) * u;
-      g = ctx.createRadialGradient(SX(cx, cy), SY(cx, cy), 0, SX(cx, cy), SY(cx, cy), gr);
-      g.addColorStop(0, 'rgba(255,210,120,0.5)'); g.addColorStop(1, 'rgba(255,120,40,0)');
-      ctx.fillStyle = g; ctx.fillRect(SX(cx, cy) - gr, SY(cx, cy) - gr, gr * 2, gr * 2);
+      p = at[r.id];
+      var mm = sim.machines[r.target], cx = p.x + (mm.x - p.x) * 0.38, cy = p.y + (mm.y - p.y) * 0.38, gr = (5 + 4 * Math.random()) * u;
+      ctx.drawImage(glow, SX(cx, cy) - gr, SY(cx, cy) - gr, gr * 2, gr * 2);
     }
     ctx.globalCompositeOperation = 'source-over';
 
@@ -609,7 +755,7 @@
     }
     for (i = 0; i < husks.length; i++) drawHusk(husks[i], true);
     for (i = 0; i < sim.robots.length; i++) {
-      r = sim.robots[i]; d = Math.hypot(r.x - light.x, r.y - light.y);
+      r = sim.robots[i]; p = at[r.id]; d = Math.hypot(p.x - light.x, p.y - light.y);
       var al = clamp((d - C.LIGHT_R * 0.82) / (C.LIGHT_R * 0.3), 0, 1) * 0.5 * clamp(dark / 0.9, 0, 1);
       if (al > 0.02) drawRobot(r, al);
     }
@@ -635,10 +781,11 @@
       for (i = 0; i < sim.robots.length; i++) {
         r = sim.robots[i];
         if (!r.sab) continue;
-        var at = 0.35 + n * Math.min(0.16, 0.9 / Math.max(1, sim.over.badLeft)); n++;
-        var since = (phase === 'end' ? 99 : phaseT) - at;
+        var when = 0.35 + n * Math.min(0.16, 0.9 / Math.max(1, sim.over.badLeft)); n++;
+        var since = (phase === 'end' ? 99 : phaseT) - when;
         if (since < 0) continue;
-        var rx = SX(r.x, r.y), ry = SY(r.x, r.y), grow = Math.min(1, since / 0.18), beat = 1 + 0.08 * Math.sin(clock * 7 + n);
+        p = at[r.id];
+        var rx = SX(p.x, p.y), ry = SY(p.x, p.y), grow = Math.min(1, since / 0.18), beat = 1 + 0.08 * Math.sin(clock * 7 + n);
         ctx.save(); ctx.translate(rx, ry); ctx.rotate(angles[r.id] || 0); ctx.scale(grow, grow);
         robotPath(u); ctx.fillStyle = '#ff5a3c'; ctx.fill(); ctx.strokeStyle = '#2a0c06'; ctx.lineWidth = 0.35 * u; ctx.stroke();
         ctx.strokeStyle = '#1a0805'; ctx.lineWidth = 0.6 * u; ctx.lineCap = 'round'; ctx.beginPath();
@@ -656,7 +803,14 @@
       ctx.fillStyle = 'rgba(' + f.color + ',' + clamp(f.life * 2, 0, 1) + ')'; ctx.fillText(f.text, fx, fy);
     }
     ctx.restore();
-    if (flash > 0.01) { ctx.fillStyle = 'rgba(' + flashColor + ',' + flash * 0.16 + ')'; ctx.fillRect(0, 0, V.w, V.h); }
+    // the flash is a layer of its own over the canvas
+    var f2 = flash > 0.01 ? (flash * 0.16).toFixed(3) + ' ' + flashColor : '';
+    if (f2 !== flashed) {
+      flashed = f2;
+      elFlash.style.backgroundColor = 'rgb(' + flashColor + ')';
+      elFlash.style.opacity = f2 ? (flash * 0.16).toFixed(3) : '0';
+      elFlash.style.visibility = f2 ? 'visible' : 'hidden';
+    }
   }
 
   /* ---------- loop ---------- */
@@ -664,7 +818,7 @@
     requestAnimationFrame(frame);
     if (paused) return;
     var dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
-    last = now;
+    last = now; frameDt = dt;
     update(dt);
     draw();
   }

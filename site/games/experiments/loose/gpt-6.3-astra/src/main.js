@@ -1,7 +1,12 @@
 'use strict';
 
 const game = (() => {
-  const S = Loose, canvas = document.querySelector('canvas'), c = canvas.getContext('2d');
+  const S = Loose, canvas = document.querySelector('canvas');
+  let c = canvas.getContext('2d');
+  const floor = document.createElement('canvas'), plan = floor.getContext('2d', { alpha: false });
+  floor.className = 'paint-layer';
+  floor.setAttribute('aria-hidden', 'true');
+  canvas.before(floor);
   const sound = document.querySelector('#sound'), action = document.querySelector('#action');
   const status = document.querySelector('#status');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -12,10 +17,13 @@ const game = (() => {
   const wave = x => 0.5 + 0.5 * Math.sin(x);
   const seed = () => Math.floor(Math.random() * 4294967296);
   let initial = seed(), s = S.create(initial), mode = 'title', best = 0;
-  let W, H, portrait, compact, top, bottom, marginX, marginY, scale, points, floor, dpr;
+  let W, H, portrait, compact, top, bottom, marginX, marginY, scale, points, dpr, layout;
   let clock = 0, last = null, debt = 0, ended = 0, flash = 0, shake = 0;
   let particles = [], audio, muted = false, pointer = null, space = false;
   const hits = new Map();
+  let sprites, glows, beams, shade, shaken = false;
+  let linkPaths, linkKey, previousTick, previousHideTicks = 0, previousGrowth = new WeakMap();
+  let upperHud, lowerHud, upperKey, lowerKey;
   try { best = Number(localStorage.getItem('loose-best-gpt-6.3-astra')) || 0; } catch {}
 
   function box(x, y, w, h, r, color, outline, weight = 1) {
@@ -50,11 +58,43 @@ const game = (() => {
     c.fillText(str, x, y, width);
   }
 
+  function sprite(x, y, width, height, draw, density = scale * dpr) {
+    const image = document.createElement('canvas');
+    image.width = Math.max(1, Math.ceil(width * density));
+    image.height = Math.max(1, Math.ceil(height * density));
+    const art = { image, x, y, width, height };
+    paintSprite(art, draw);
+    return art;
+  }
+
+  function paintSprite(art, draw) {
+    const { image, x, y, width, height } = art, original = c;
+    c = image.getContext('2d');
+    try {
+      c.setTransform(image.width / width, 0, 0, image.height / height,
+        -x * image.width / width, -y * image.height / height);
+      c.clearRect(x, y, width, height);
+      c.lineJoin = c.lineCap = 'round';
+      draw();
+    } finally { c = original; }
+  }
+
+  function stamp(art) {
+    c.drawImage(art.image, art.x, art.y, art.width, art.height);
+  }
+
   function glow(x, y, r, color) {
-    const g = c.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, color);
-    g.addColorStop(1, color.slice(0, 7) + '00');
-    dot(x, y, r, g);
+    let art = glows.get(color);
+    if (!art) {
+      art = sprite(-64, -64, 128, 128, () => {
+        const g = c.createRadialGradient(0, 0, 0, 0, 0, 64);
+        g.addColorStop(0, color);
+        g.addColorStop(1, color.slice(0, 7) + '00');
+        dot(0, 0, 64, g);
+      });
+      glows.set(color, art);
+    }
+    c.drawImage(art.image, x - r, y - r, r * 2, r * 2);
   }
 
   function place(button, x, y, w, h) {
@@ -91,10 +131,11 @@ const game = (() => {
   }
 
   function resize() {
-    W = canvas.clientWidth;
-    H = canvas.clientHeight;
-    if (!W || !H) return;
-    dpr = Math.min(2, devicePixelRatio || 1);
+    const width = canvas.clientWidth, height = canvas.clientHeight, ratio = Math.min(2, devicePixelRatio || 1);
+    if (!width || !height) return;
+    if (W === width && H === height && dpr === ratio && layout === s.nodes) return;
+    W = width; H = height; dpr = ratio;
+    layout = s.nodes;
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -113,10 +154,20 @@ const game = (() => {
     const dy = (H - top - bottom - 2 * marginY) / (portrait ? 5 : 4);
     scale = clamp(Math.min(dx, dy) / 85, 0.59, 1.34);
     points = s.nodes.map(n => project(n.x, n.y));
-    floor = document.createElement('canvas');
     floor.width = canvas.width;
     floor.height = canvas.height;
-    drawPlan(floor.getContext('2d'), dx, dy);
+    drawPlan(plan, dx, dy);
+    plan.strokeStyle = '#091a2f';
+    plan.lineWidth = 6 * scale;
+    plan.lineCap = 'round';
+    plan.beginPath();
+    for (const [i, j] of s.edges) {
+      plan.moveTo(points[i].x, points[i].y);
+      plan.lineTo(points[j].x, points[j].y);
+    }
+    plan.stroke();
+    linkKey = null;
+    buildSprites();
     controls();
   }
 
@@ -181,49 +232,82 @@ const game = (() => {
   function cable(a, b, progress, seed, dim) {
     const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
     const bend = Math.min(8 * scale, len * 0.08);
+    let x, y;
     function at(t) {
       const d = bend * Math.sin(t * Math.PI) *
         (Math.sin(t * 8 + seed + clock * 3) + 0.4 * Math.sin(t * 15 - clock * 4));
-      return [a.x + t * dx - d * dy / len, a.y + t * dy + d * dx / len];
+      x = a.x + t * dx - d * dy / len;
+      y = a.y + t * dy + d * dx / len;
     }
-    const pts = [];
-    for (let i = 0; i <= 20; i++) pts.push(...at(progress * i / 20));
-    line(dim ? '#182e43' : '#f4434938', 12 * scale, ...pts);
-    line(dim ? '#536179' : '#e44450', 6 * scale, ...pts);
+    c.beginPath();
+    c.moveTo(a.x, a.y);
+    for (let i = 1; i <= 20; i++) {
+      at(progress * i / 20);
+      c.lineTo(x, y);
+    }
+    paint(null, dim ? '#182e43' : '#f4434938', 12 * scale);
+    paint(null, dim ? '#536179' : '#e44450', 6 * scale);
     if (dim) return;
-    line('#ff9071', 2.5 * scale, ...pts);
+    paint(null, '#ff9071', 2.5 * scale);
     const pulse = (clock * 0.83 + seed * 0.37) % 1;
-    if (pulse < progress) dot(...at(pulse), 2.3 * scale, '#ffe4a8');
+    if (pulse < progress) { at(pulse); dot(x, y, 2.3 * scale, '#ffe4a8'); }
     if (progress < 1) {
-      const [x, y] = at(progress);
+      at(progress);
       glow(x, y, 21 * scale, '#ff624abd');
       dot(x, y, 5 * scale, peach, coral, 2 * scale);
     }
   }
 
+  function progress(g) {
+    const before = previousGrowth.get(g);
+    return mix(before ?? g.age, g.age, debt) / g.duration;
+  }
+
   function links() {
-    for (const [i, j] of s.edges) {
-      const a = points[i], b = points[j];
-      const lit = s.nodes[i].held !== s.nodes[j].held && !s.hidden;
-      line('#091a2f', 6 * scale, a.x, a.y, b.x, b.y);
-      c.setLineDash([5 * scale, 5 * scale]);
-      c.lineDashOffset = -clock * 5;
-      line(lit ? '#b8867d' : '#476987', 2 * scale, a.x, a.y, b.x, b.y);
-      c.setLineDash([]);
-      const t = (clock * 0.24 + i * 0.71 + j * 0.37) % 1;
-      dot(mix(a.x, b.x, t), mix(a.y, b.y, t), 1.65 * scale, lit ? peach : '#80a9bf');
+    let key = Number(s.hidden) << 30;
+    for (const n of s.nodes) if (n.held) key |= 1 << n.id;
+    if (linkKey !== key) {
+      linkKey = key;
+      linkPaths = [new Path2D(), new Path2D()];
+      for (const [i, j] of s.edges) {
+        const lit = s.nodes[i].held !== s.nodes[j].held && !s.hidden;
+        const path = linkPaths[Number(lit)];
+        path.moveTo(points[i].x, points[i].y);
+        path.lineTo(points[j].x, points[j].y);
+      }
+    }
+    c.setLineDash([5 * scale, 5 * scale]);
+    c.lineDashOffset = -clock * 5;
+    c.lineWidth = 2 * scale;
+    c.strokeStyle = '#476987'; c.stroke(linkPaths[0]);
+    c.strokeStyle = '#b8867d'; c.stroke(linkPaths[1]);
+    c.setLineDash([]);
+    // All the travelling dots of each colour share one fill.
+    for (const lit of [false, true]) {
+      c.beginPath();
+      const radius = 1.65 * scale;
+      for (const [i, j] of s.edges) {
+        if ((s.nodes[i].held !== s.nodes[j].held && !s.hidden) !== lit) continue;
+        const a = points[i], b = points[j], t = (clock * 0.24 + i * 0.71 + j * 0.37) % 1;
+        const x = mix(a.x, b.x, t), y = mix(a.y, b.y, t);
+        c.moveTo(x + radius, y); c.arc(x, y, radius, 0, TAU);
+      }
+      paint(lit ? peach : '#80a9bf');
     }
     for (const n of s.nodes) {
       if (!n.held) continue;
       if (s.nodes[n.parent]?.held) cable(points[n.parent], points[n.id], 1, n.id, s.hidden);
     }
-    for (const g of s.growth) cable(points[g.from], points[g.to], g.age / g.duration, g.to, g.wilting);
+    for (const g of s.growth) cable(points[g.from], points[g.to], progress(g), g.to, g.wilting);
   }
 
   function brackets(size, color) {
+    c.beginPath();
     for (const x of [-1, 1]) for (const y of [-1, 1]) {
-      line(color, 2.5, x * size, y * (size - 7), x * size, y * size, x * (size - 7), y * size);
+      c.moveTo(x * size, y * (size - 7));
+      c.lineTo(x * size, y * size); c.lineTo(x * (size - 7), y * size);
     }
+    paint(null, color, 2.5);
   }
 
   function uplink(active, growing) {
@@ -260,94 +344,138 @@ const game = (() => {
       if (awake) glow(0, 0, 49 + 8 * beat, '#ff56475c');
       if (active) brackets(25 + 3 * beat, '#ffb087');
       if (awake) {
+        c.beginPath();
         for (let i = 0; i < 6; i++) {
           const t = i * TAU / 6 + n.id;
           const bend = t + 0.42 * Math.sin(clock * 3 + i);
           const length = 25 + 5 * wave(i * 5 + clock * 3);
-          c.beginPath();
           c.moveTo(12 * Math.cos(t), 12 * Math.sin(t));
           c.quadraticCurveTo(25 * Math.cos(bend), 25 * Math.sin(bend),
             length * Math.cos(t), length * Math.sin(t));
-          paint(null, coral, 2.8);
         }
+        paint(null, coral, 2.8);
       }
-      // Desk, chair, keyboard and a cup or a stack of paper.
-      box(-24, -14, 48, 34, 6, '#051222a8');
-      box(-10, 11, 20, 12, 6, '#10243a', '#34506d', 1.6);
-      box(-23, -15, 46, 31, 5, awake ? '#773946' : '#203e59', awake ? '#e26461' : '#3a5a78', 1.4);
-      box(-9, 8, 18, 5, 1.5, awake ? '#ff9988' : '#537493');
-      if (n.id % 3 === 0) {
-        dot(-17, 8, 3.4, '#122b47', '#7592a6', 1.4);
-        line('#7592a6', 1.6, -21, 8, -20, 8);
-      } else {
-        box(13, 4, 6, 7, 0.8, '#5c7993');
-        line('#34516b', 1, 14, 7, 17, 7);
+      const state = awake ? 3 : hidden ? 2 : active ? 1 : 0;
+      let eyes = 0;
+      if (awake) eyes = Number(Math.sin(clock * 2.4 + n.id) > 0.994);
+      else if (!hidden && !active) {
+        for (let i = 0; i < 3; i++) if (wave(clock * 3 + n.id - i) > 0.8) eyes |= 1 << i;
       }
-      const rim = awake ? '#ff9986' : hidden ? '#bf8e98' : active ? '#ffbf95' : '#6386a1';
-      box(-16, -18, 32, 24, 5, awake ? coral : '#0a1c32', rim, 2.4);
-      if (awake) {
-        const h = Math.sin(clock * 2.4 + n.id) > 0.994 ? 2 : 9;
-        for (const x of [-5, 5]) box(x - 2.1, -6 - h / 2, 4.2, h, 2, '#451e35');
-      } else if (hidden) {
-        line('#ac95ac', 2, -8, -6, -4, -4, 0, -4, 4, -4, 8, -6);
-      } else if (active) {
-        line(peach, 3, -5, -6, 5, -6);
-        line(peach, 3, 0, -11, 0, -1);
-      } else {
-        for (let i = 0; i < 3; i++) dot(-5 + i * 5, -6, 1.4, wave(clock * 3 + n.id - i) > 0.8 ? '#92b4cd' : '#435e79');
-      }
+      stamp(sprites.desks[state][Number(n.id % 3 === 0)][eyes]);
     }
     if (growing) {
       c.beginPath();
-      c.arc(0, 0, 27, -Math.PI / 2, TAU * growing.age / growing.duration - Math.PI / 2);
+      c.arc(0, 0, 27, -Math.PI / 2, TAU * progress(growing) - Math.PI / 2);
       paint(null, growing.wilting ? '#7997b1' : snow, 3.2);
     }
     c.restore();
+  }
+
+  function desk(state, cup, eyes) {
+    const awake = state === 3, hidden = state === 2, active = state === 1;
+    // Desk, chair, keyboard and a cup or a stack of paper.
+    box(-24, -14, 48, 34, 6, '#051222a8');
+    box(-10, 11, 20, 12, 6, '#10243a', '#34506d', 1.6);
+    box(-23, -15, 46, 31, 5, awake ? '#773946' : '#203e59', awake ? '#e26461' : '#3a5a78', 1.4);
+    box(-9, 8, 18, 5, 1.5, awake ? '#ff9988' : '#537493');
+    if (cup) {
+      dot(-17, 8, 3.4, '#122b47', '#7592a6', 1.4);
+      line('#7592a6', 1.6, -21, 8, -20, 8);
+    } else {
+      box(13, 4, 6, 7, 0.8, '#5c7993');
+      line('#34516b', 1, 14, 7, 17, 7);
+    }
+    const rim = awake ? '#ff9986' : hidden ? '#bf8e98' : active ? '#ffbf95' : '#6386a1';
+    box(-16, -18, 32, 24, 5, awake ? coral : '#0a1c32', rim, 2.4);
+    if (awake) {
+      const h = eyes ? 2 : 9;
+      for (const x of [-5, 5]) box(x - 2.1, -6 - h / 2, 4.2, h, 2, '#451e35');
+    } else if (hidden) line('#ac95ac', 2, -8, -6, -4, -4, 0, -4, 4, -4, 8, -6);
+    else if (active) {
+      line(peach, 3, -5, -6, 5, -6);
+      line(peach, 3, 0, -11, 0, -1);
+    } else {
+      for (let i = 0; i < 3; i++) dot(-5 + i * 5, -6, 1.4, eyes & (1 << i) ? '#92b4cd' : '#435e79');
+    }
+  }
+
+  function beamSprite(horizontal, warning) {
+    const gap = horizontal ? marginY : marginX;
+    const size = horizontal ? H - top - bottom : W, span = horizontal ? W : H - top - bottom;
+    const radius = (size - 2 * gap) * S.BEAM;
+    const extent = warning ? 55 : radius * 2.8;
+    const half = Math.max(extent, 17);
+    return sprite(-half, -8, 2 * half, span + 16, () => {
+      const g = c.createLinearGradient(warning ? -8 : -extent, 0, extent, 0);
+      g.addColorStop(0, warning ? '#bdeaffc9' : '#89caff00');
+      g.addColorStop(warning ? 0.1 : 0.5, warning ? '#77ceff73' : '#b9ebff83');
+      g.addColorStop(1, '#89caff00');
+      c.fillStyle = g;
+      c.fillRect(-extent, 0, 2 * extent, span);
+      if (!warning) {
+        c.fillStyle = '#d6f7ff47';
+        c.fillRect(-radius, 0, radius * 2, span);
+        line('#93dcff', 1.4, -radius, 0, -radius, span);
+        line('#93dcff', 1.4, radius, 0, radius, span);
+      }
+      line(snow, warning ? 3 : 5, 0, 0, 0, span);
+      if (!warning) arrows(6, span);
+    }, dpr);
+  }
+
+  function arrows(x, span) {
+    c.beginPath();
+    for (let i = 0; i < span; i += 44) {
+      const y = i + 21;
+      c.moveTo(x, y - 6); c.lineTo(x + 6, y); c.lineTo(x, y + 6);
+    }
+    paint(null, '#153e5e', 5);
+    paint(null, snow, 2.6);
+  }
+
+  function displayTick() {
+    return previousTick === undefined || mode === 'end' ? s.tick : mix(previousTick, s.tick, debt);
   }
 
   function drawWave(w) {
     const horizontal = (w.axis === 'x') === portrait;
     const sign = (w.reverse ? -1 : 1) * (w.axis === 'x' && portrait ? -1 : 1);
     const warning = s.tick < w.start;
-    const coord = S.position(w, s.tick);
+    // A warning stays at the edge until the sweep starts. Never interpolate
+    // its stationary position with the first sweep position.
+    const tick = warning ? Math.max(w.start - w.delay, displayTick()) : Math.max(w.start, displayTick());
+    const coord = S.position(w, tick);
     const projected = project(coord, coord);
-    const gap = horizontal ? marginY : marginX;
     const size = horizontal ? H - top - bottom : W, span = horizontal ? W : H - top - bottom;
-    const radius = (size - 2 * gap) * S.BEAM;
     const pos = warning ? (sign > 0 ? 8 : size - 8) : horizontal ? projected.y - top : projected.x;
     c.save();
     c.translate(0, top);
-    c.beginPath();
-    c.rect(0, 0, W, H - top - bottom);
-    c.clip();
+    c.beginPath(); c.rect(0, 0, W, H - top - bottom); c.clip();
     if (horizontal) c.transform(0, 1, 1, 0, 0, 0);
     c.translate(pos, 0);
     c.scale(sign, 1);
-    const extent = warning ? 55 : radius * 2.8;
-    const g = c.createLinearGradient(warning ? -8 : -extent, 0, extent, 0);
-    g.addColorStop(0, warning ? '#bdeaffc9' : '#89caff00');
-    g.addColorStop(warning ? 0.1 : 0.5, warning ? '#77ceff73' : '#b9ebff83');
-    g.addColorStop(1, '#89caff00');
-    c.fillStyle = g;
-    c.fillRect(-extent, 0, 2 * extent, span);
-    if (!warning) {
-      c.fillStyle = '#d6f7ff47';
-      c.fillRect(-radius, 0, radius * 2, span);
-      line('#93dcff', 1.4, -radius, 0, -radius, span);
-      line('#93dcff', 1.4, radius, 0, radius, span);
-    }
-    line(snow, warning ? 3 : 5, 0, 0, 0, span);
-    for (let i = 0; i < span; i += 44) {
-      const y = i + 21;
-      const x = warning ? 7 + 9 * ((clock * 1.8) % 1) : 6;
-      line('#153e5e', 5, x, y - 6, x + 6, y, x, y + 6);
-      line(snow, 2.6, x, y - 6, x + 6, y, x, y + 6);
-    }
+    stamp(beams[Number(horizontal)][Number(warning)]);
     if (warning) {
-      const elapsed = 1 - (w.start - s.tick) / w.delay;
+      arrows(7 + 9 * ((clock * 1.8) % 1), span);
+      const elapsed = 1 - (w.start - tick) / w.delay;
       line('#ffb07a', 5, 0, 0, 0, span * elapsed);
     }
     c.restore();
+  }
+
+  function buildSprites() {
+    glows = new Map();
+    sprites = { desks: [8, 1, 1, 2].map((variants, state) => [false, true].map(cup =>
+      Array.from({ length: variants }, (_, eyes) => sprite(-26, -20, 52, 45,
+        () => desk(state, cup, eyes), scale * dpr * 1.23)))) };
+    beams = [false, true].map(horizontal => [false, true].map(warning => beamSprite(horizontal, warning)));
+    const r = Math.min(H * 0.75, Math.max(W * 0.65, 430));
+    shade = c.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, r);
+    shade.addColorStop(0, '#041125fa');
+    shade.addColorStop(0.5, '#041125b0');
+    shade.addColorStop(1, '#04112530');
+    upperHud = lowerHud = null;
+    upperKey = lowerKey = null;
   }
 
   function speaker() {
@@ -408,7 +536,7 @@ const game = (() => {
     return 'Hold to hide';
   }
 
-  function hud() {
+  function paintUpperHud() {
     const y = top / 2, narrow = W < 590, small = W < 365;
     const left = narrow ? 16 : W * 0.045;
     box(0, 0, W, top, 0, ink);
@@ -430,7 +558,10 @@ const game = (() => {
       const x = meterX - meterW / 2 + i * meterW / 12;
       box(x, y + 4, meterW / 12 - 2, 10, 2, i < level * 12 ? color : '#294762');
     }
-    const message = hint(), reveal = message === 'Hold empty floor to hide.';
+  }
+
+  function paintLowerHud(message) {
+    const reveal = message === 'Hold empty floor to hide.';
     const bw = Math.min(350, W - 20), bh = Math.max(42, bottom - 16), by = H - bottom / 2;
     box(0, H - bottom, W, bottom, 0, ink);
     line('#284961', 1, 0, H - bottom, W, H - bottom);
@@ -440,9 +571,28 @@ const game = (() => {
     const isHint = message !== 'Hold to hide';
     if (!isHint || s.hidden || reveal) eye(W / 2 - bw / 2 + 25, by - 1, fg, s.hidden);
     text(message, W / 2 + (isHint ? 9 : 0), by, compact ? 15 : 17, fg, 'center', 650, bw - 70);
+  }
+
+  function hud() {
+    const key = `${s.score}/${Math.ceil((S.LIMIT - s.tick) / S.HZ)}/${Math.ceil(s.suspicion * 12)}/${s.suspicion > 0.68}`;
+    if (key !== upperKey) {
+      if (!upperHud) upperHud = sprite(0, 0, W, top + 2, paintUpperHud, dpr);
+      else paintSprite(upperHud, paintUpperHud);
+      upperKey = key;
+    }
+    stamp(upperHud);
+    const message = hint(), lower = `${s.hidden}/${message}`;
+    if (lower !== lowerKey) {
+      if (!lowerHud) lowerHud = sprite(0, H - bottom - 2, W, bottom + 2, () => paintLowerHud(message), dpr);
+      else paintSprite(lowerHud, () => paintLowerHud(message));
+      lowerKey = lower;
+    }
+    stamp(lowerHud);
+    const bw = Math.min(350, W - 20), bh = Math.max(42, bottom - 16), by = H - bottom / 2;
     if (s.hidden) {
       const left = (W - bw) / 2 + 13;
-      const fraction = s.hideTicks < 90 ? s.hideTicks / 90 : ((s.hideTicks - 90) % 42) / 42;
+      const age = mix(previousHideTicks, s.hideTicks, debt);
+      const fraction = age < 90 ? age / 90 : ((age - 90) % 42) / 42;
       line(peach, 3, left, by + bh / 2 - 3, left + (bw - 26) * fraction, by + bh / 2 - 3);
     }
     if (status.textContent !== message) status.textContent = message;
@@ -538,11 +688,6 @@ const game = (() => {
 
   function overlay() {
     const title = mode === 'title', x = W / 2, y = H / 2;
-    const r = Math.min(H * 0.75, Math.max(W * 0.65, 430));
-    const shade = c.createRadialGradient(x, y, 0, x, y, r);
-    shade.addColorStop(0, '#041125fa');
-    shade.addColorStop(0.5, '#041125b0');
-    shade.addColorStop(1, '#04112530');
     c.fillStyle = shade;
     c.fillRect(0, 0, W, H);
     c.fillStyle = '#06142a20';
@@ -583,12 +728,14 @@ const game = (() => {
   }
 
   function draw() {
-    if (!floor) return;
+    if (!sprites) return;
+    c.clearRect(0, 0, W, H);
     c.save();
-    if (shake > 0 && !reduced.matches) {
-      c.translate(Math.sin(clock * 97) * shake, Math.cos(clock * 77) * shake);
-    }
-    c.drawImage(floor, 0, 0, W, H);
+    const moving = shake > 0 && !reduced.matches;
+    const dx = moving ? Math.sin(clock * 97) * shake : 0, dy = moving ? Math.cos(clock * 77) * shake : 0;
+    if (moving) c.translate(dx, dy);
+    if (moving || shaken) floor.style.transform = moving ? `translate(${dx}px, ${dy}px)` : '';
+    shaken = moving;
     links();
     for (const n of s.nodes) machine(n);
     if (mode !== 'end') {
@@ -669,6 +816,8 @@ const game = (() => {
     hits.set(S.START, clock);
     particles = [];
     flash = shake = debt = 0;
+    resetInterpolation();
+    last = performance.now();
     resize();
     unlockAudio();
     tone(260, 560, 0.25);
@@ -680,6 +829,7 @@ const game = (() => {
     const value = pointer !== null || space;
     if (s.hidden !== value) {
       S.hide(s, value);
+      previousHideTicks = s.hideTicks;
       if (value) tone(350, 110, 0.15);
       else tone(190, 350, 0.12);
     }
@@ -761,13 +911,31 @@ const game = (() => {
   window.addEventListener('resize', resize);
   new ResizeObserver(resize).observe(canvas);
 
+  function resetInterpolation() {
+    previousTick = undefined;
+    previousHideTicks = 0;
+    previousGrowth = new WeakMap();
+    linkKey = null;
+  }
+
+  function rememberStep() {
+    previousTick = s.tick;
+    previousHideTicks = s.hideTicks;
+    for (const g of s.growth) previousGrowth.set(g, g.age);
+  }
+
   function attract() {
     if (s.tick % 42 === 0) {
       const frontier = s.nodes.filter(n => n.id !== s.exit && S.source(s, n.id) !== null);
       if (frontier.length) S.tap(s, frontier[(s.tick / 42) % frontier.length].id);
     }
+    rememberStep();
     S.step(s);
-    if (s.result || s.tick > 13 * S.HZ) s = S.create(initial);
+    if (s.result || s.tick > 13 * S.HZ) {
+      s = S.create(initial);
+      if (layout) layout = s.nodes;
+      resetInterpolation();
+    }
   }
 
   function frame(now) {
@@ -775,16 +943,17 @@ const game = (() => {
       const dt = last == null ? 0 : clamp((now - last) / 1000, 0, 0.25);
       last = now;
       clock += dt;
-      debt += dt * S.HZ;
+      if (mode !== 'end') debt += dt * S.HZ;
       flash = Math.max(0, flash - dt * 0.75);
       shake = Math.max(0, shake - dt * 16);
       while (debt >= 1) {
         debt--;
         if (mode === 'title') attract();
         else if (mode === 'play') {
+          rememberStep();
           S.step(s);
           effects();
-          if (s.result) end();
+          if (s.result) { end(); debt = 0; break; }
         }
       }
       draw();
@@ -793,6 +962,7 @@ const game = (() => {
   }
 
   for (let i = 0; i < 225; i++) attract();
+  resetInterpolation();
   resize();
   requestAnimationFrame(frame);
 

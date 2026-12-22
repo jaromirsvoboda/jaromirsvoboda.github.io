@@ -3,7 +3,20 @@
   const S = window.LightsOn;
   const byId = id => document.getElementById(id);
   const canvas = byId('floor');
-  const g = canvas.getContext('2d');
+  const screenContext = canvas.getContext('2d', { alpha: false });
+  let g = screenContext;
+  // Kept between frames: the tiled floor, everything that stands still on it, and two lamp gradients.
+  const floorLayer = document.createElement('canvas');
+  const fixedLayer = document.createElement('canvas');
+  const glowSprite = document.createElement('canvas');
+  const shadeSprite = document.createElement('canvas');
+  // Robot poses before the last step, for drawing between steps.
+  const earlier = new WeakMap();
+  // What is drawn each frame below and above the darkness, and where it was in the last frame.
+  const under = [], over = [];
+  let lastBoxes = [];
+  let repaintAll = true;
+  let paintedBroken = '', paintedReveal = false, paintedLamp = null;
   const overlay = byId('overlay');
   const action = byId('action');
   const orderButton = byId('order');
@@ -42,6 +55,12 @@
     sx = w / (portrait ? S.HEIGHT : S.WIDTH);
     sy = h / (portrait ? S.WIDTH : S.HEIGHT);
     unit = Math.min(sx, sy);
+    if (!w || !h) return;
+    paintFloor();
+    paintLamp();
+    paintedBroken = '';
+    paintedLamp = null;
+    repaintAll = true;
     draw();
   }
 
@@ -79,74 +98,116 @@
     if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1; g.stroke(); }
   }
 
-  function drawFloor() {
-    g.fillStyle = '#29251c';
-    g.fillRect(0, 0, w, h);
-    const tile = Math.max(20, 32 * unit);
-    g.lineWidth = 1;
-    g.strokeStyle = '#373126';
-    g.beginPath();
-    for (let x = tile; x < w; x += tile) { g.moveTo(x, 0); g.lineTo(x, h); }
-    for (let y = tile; y < h; y += tile) { g.moveTo(0, y); g.lineTo(w, y); }
-    g.stroke();
+  // Points the drawing helpers at another canvas while it is being prepared.
+  function paintOn(layer, width, height, paint) {
+    layer.width = width;
+    layer.height = height;
+    g = layer.getContext('2d');
+    paint();
+    g = screenContext;
+  }
 
-    const glow = screen(state.light.x, state.light.y);
-    const radius = S.LIGHT_RADIUS * Math.max(sx, sy) * 1.35;
-    const warm = g.createRadialGradient(glow.x, glow.y, 0, glow.x, glow.y, radius);
-    warm.addColorStop(0, '#d7a64e70');
-    warm.addColorStop(.55, '#deb76535');
-    warm.addColorStop(1, '#d7a64e00');
-    g.fillStyle = warm;
-    g.fillRect(0, 0, w, h);
+  function paintFloor() {
+    paintOn(floorLayer, canvas.width, canvas.height, () => {
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.fillStyle = '#29251c';
+      g.fillRect(0, 0, w, h);
+      const tile = Math.max(20, 32 * unit);
+      g.lineWidth = 1;
+      g.strokeStyle = '#373126';
+      g.beginPath();
+      for (let x = tile; x < w; x += tile) { g.moveTo(x, 0); g.lineTo(x, h); }
+      for (let y = tile; y < h; y += tile) { g.moveTo(0, y); g.lineTo(w, y); }
+      g.stroke();
+    });
+  }
 
-    for (const m of state.machines) {
-      const a = screen(m.x - S.LOOP_X, m.y - S.LOOP_Y);
-      const b = screen(m.x + S.LOOP_X, m.y + S.LOOP_Y);
-      const width = b.x - a.x, height = b.y - a.y;
-      const p = screen(m.x, m.y);
-      roundRect(a.x - 12 * unit, a.y - 12 * unit, width + 24 * unit, height + 24 * unit,
-        9 * unit, '#25221930', '#49402d');
-      g.strokeStyle = '#6f6045';
-      g.lineWidth = 19 * unit;
-      g.lineJoin = 'round';
-      g.strokeRect(a.x, a.y, width, height);
-      g.strokeStyle = '#343026';
-      g.lineWidth = 15 * unit;
-      g.strokeRect(a.x, a.y, width, height);
-      g.strokeStyle = '#9b8559';
-      g.lineWidth = Math.max(1, 1.3 * unit);
-      g.setLineDash([6 * unit, 8 * unit]);
-      g.strokeRect(a.x, a.y, width, height);
-      g.setLineDash([]);
-      // The four small chevrons indicate the direction of the conveyor loop.
-      for (const progress of [S.LOOP_X, 2 * S.LOOP_X + S.LOOP_Y,
-        3 * S.LOOP_X + 2 * S.LOOP_Y, 4 * S.LOOP_X + 3 * S.LOOP_Y]) {
-        const point = S.routePoint(m, progress);
-        const q = screen(point.x, point.y);
-        g.save();
-        g.translate(q.x, q.y);
-        g.rotate(portrait ? Math.PI / 2 - point.angle : point.angle);
-        g.beginPath();
-        g.moveTo(-4 * unit, -4 * unit);
-        g.lineTo(1 * unit, 0);
-        g.lineTo(-4 * unit, 4 * unit);
-        g.strokeStyle = '#c9ae71';
-        g.lineWidth = 1.6 * unit;
-        g.stroke();
-        g.restore();
-      }
-      // Loading docks at the two points where a robot picks up or drops a box.
-      for (const direction of [-1, 1]) {
-        const q = screen(m.x + direction * (S.LOOP_X - 21), m.y + direction * (S.LOOP_Y - 21));
-        roundRect(q.x - 12 * unit, q.y - 12 * unit, 24 * unit, 24 * unit, 3 * unit, '#514531', '#9d875d');
-        roundRect(q.x - 7 * unit, q.y - 7 * unit, 14 * unit, 14 * unit, 2 * unit, '#8a623a', '#dab078');
-        line({ x: q.x - 5 * unit, y: q.y }, { x: q.x + 5 * unit, y: q.y }, '#d5a565', unit);
-      }
-      g.fillStyle = '#a6916d';
-      g.textAlign = 'center';
-      g.font = `700 ${Math.max(9, 10 * unit)}px system-ui`;
-      g.fillText(String(m.id + 1).padStart(2, '0'), p.x, p.y - 37 * unit);
+  function paintLamp() {
+    const warmRadius = S.LIGHT_RADIUS * Math.max(sx, sy) * 1.35 * dpr;
+    const size = 2 * Math.ceil(warmRadius) + 2;
+    paintOn(glowSprite, size, size, () => {
+      const c = size / 2;
+      const warm = g.createRadialGradient(c, c, 0, c, c, warmRadius);
+      warm.addColorStop(0, '#d7a64e70');
+      warm.addColorStop(.55, '#deb76535');
+      warm.addColorStop(1, '#d7a64e00');
+      g.fillStyle = warm;
+      g.fillRect(0, 0, size, size);
+    });
+    const radius = S.LIGHT_RADIUS;
+    const width = 2 * Math.ceil(radius * 1.16 * sx * dpr) + 2;
+    const height = 2 * Math.ceil(radius * 1.16 * sy * dpr) + 2;
+    paintOn(shadeSprite, width, height, () => {
+      // The logical circle is transformed with the same axes as the field.
+      g.translate(width / 2, height / 2);
+      g.scale(sx * dpr, sy * dpr);
+      const shade = g.createRadialGradient(0, 0, radius * .57, 0, 0, radius * 1.16);
+      shade.addColorStop(0, '#0b090600');
+      shade.addColorStop(.68, '#0b090611');
+      shade.addColorStop(1, '#0b0906a5');
+      g.fillStyle = shade;
+      g.fillRect(-width / sx / dpr, -height / sy / dpr, 2 * width / sx / dpr, 2 * height / sy / dpr);
+      g.beginPath(); g.arc(0, 0, radius, 0, tau);
+      g.strokeStyle = '#f7d98538'; g.lineWidth = 1.3; g.stroke();
+    });
+  }
+
+  // Conveyors and machine bodies, redrawn only on resize or when a machine breaks or is new again.
+  function paintFixed() {
+    paintOn(fixedLayer, canvas.width, canvas.height, () => {
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      for (const m of state.machines) drawLoop(m);
+      for (const m of state.machines) drawMachine(m);
+    });
+  }
+
+  function drawLoop(m) {
+    const a = screen(m.x - S.LOOP_X, m.y - S.LOOP_Y);
+    const b = screen(m.x + S.LOOP_X, m.y + S.LOOP_Y);
+    const width = b.x - a.x, height = b.y - a.y;
+    const p = screen(m.x, m.y);
+    roundRect(a.x - 12 * unit, a.y - 12 * unit, width + 24 * unit, height + 24 * unit,
+      9 * unit, '#25221930', '#49402d');
+    g.strokeStyle = '#6f6045';
+    g.lineWidth = 19 * unit;
+    g.lineJoin = 'round';
+    g.strokeRect(a.x, a.y, width, height);
+    g.strokeStyle = '#343026';
+    g.lineWidth = 15 * unit;
+    g.strokeRect(a.x, a.y, width, height);
+    g.strokeStyle = '#9b8559';
+    g.lineWidth = Math.max(1, 1.3 * unit);
+    g.setLineDash([6 * unit, 8 * unit]);
+    g.strokeRect(a.x, a.y, width, height);
+    g.setLineDash([]);
+    // The four small chevrons indicate the direction of the conveyor loop.
+    for (const progress of [S.LOOP_X, 2 * S.LOOP_X + S.LOOP_Y,
+      3 * S.LOOP_X + 2 * S.LOOP_Y, 4 * S.LOOP_X + 3 * S.LOOP_Y]) {
+      const point = S.routePoint(m, progress);
+      const q = screen(point.x, point.y);
+      g.save();
+      g.translate(q.x, q.y);
+      g.rotate(portrait ? Math.PI / 2 - point.angle : point.angle);
+      g.beginPath();
+      g.moveTo(-4 * unit, -4 * unit);
+      g.lineTo(1 * unit, 0);
+      g.lineTo(-4 * unit, 4 * unit);
+      g.strokeStyle = '#c9ae71';
+      g.lineWidth = 1.6 * unit;
+      g.stroke();
+      g.restore();
     }
+    // Loading docks at the two points where a robot picks up or drops a box.
+    for (const direction of [-1, 1]) {
+      const q = screen(m.x + direction * (S.LOOP_X - 21), m.y + direction * (S.LOOP_Y - 21));
+      roundRect(q.x - 12 * unit, q.y - 12 * unit, 24 * unit, 24 * unit, 3 * unit, '#514531', '#9d875d');
+      roundRect(q.x - 7 * unit, q.y - 7 * unit, 14 * unit, 14 * unit, 2 * unit, '#8a623a', '#dab078');
+      line({ x: q.x - 5 * unit, y: q.y }, { x: q.x + 5 * unit, y: q.y }, '#d5a565', unit);
+    }
+    g.fillStyle = '#a6916d';
+    g.textAlign = 'center';
+    g.font = `700 ${Math.max(9, 10 * unit)}px system-ui`;
+    g.fillText(String(m.id + 1).padStart(2, '0'), p.x, p.y - 37 * unit);
   }
 
   function drawMachine(m) {
@@ -164,17 +225,8 @@
       g.beginPath();
       g.moveTo(i, -20); g.lineTo(i, -11); g.stroke();
     }
-    const spin = broken || motion.matches ? 0 : visualTime * (2 + m.health / 30);
-    g.save();
-    g.translate(0, 4);
-    g.rotate(spin);
-    circle(0, 0, 12, '#181712', '#86734b', 2);
-    for (let i = 0; i < 4; i++) {
-      g.rotate(Math.PI / 2);
-      roundRect(-2, -11, 5, 9, 1, broken ? '#59443a' : '#c4a35c');
-    }
-    circle(0, 0, 4, '#958060');
-    g.restore();
+    // A working wheel turns, so it is drawn every frame instead.
+    if (broken) drawWheel(0, '#59443a');
     for (const x of [-23, 23]) for (const y of [-25, 21]) circle(x, y, 2, '#c6b28b');
     if (broken) {
       g.strokeStyle = '#ff9276';
@@ -186,11 +238,23 @@
     g.restore();
   }
 
-  function drawRobot(r, reveal) {
-    const p = screen(r.x, r.y);
+  function drawWheel(spin, blades) {
+    g.save();
+    g.translate(0, 4);
+    g.rotate(spin);
+    circle(0, 0, 12, '#181712', '#86734b', 2);
+    for (let i = 0; i < 4; i++) {
+      g.rotate(Math.PI / 2);
+      roundRect(-2, -11, 5, 9, 1, blades);
+    }
+    circle(0, 0, 4, '#958060');
+    g.restore();
+  }
+
+  function drawRobot(p, angle, bad, reveal) {
     g.save();
     g.translate(p.x, p.y);
-    g.rotate(portrait ? Math.PI / 2 - r.angle : r.angle);
+    g.rotate(portrait ? Math.PI / 2 - angle : angle);
     g.scale(unit, unit);
     // All robots share the same body, lamp, load and treads.
     roundRect(-11, -9, 23, 19, 3, '#100f0d');
@@ -204,7 +268,7 @@
     g.beginPath(); g.moveTo(4, -4); g.lineTo(10, 0); g.lineTo(4, 4); g.closePath(); g.fill();
     g.restore();
 
-    if (reveal && r.bad) {
+    if (reveal && bad) {
       circle(p.x, p.y, 19 * unit, null, '#ff7159', 3 * unit);
       const q = { x: p.x, y: p.y - 20 * unit };
       circle(q.x, q.y, 9 * unit, '#e34e3a', '#fff2d6', 1);
@@ -213,28 +277,6 @@
       g.fillText('!', q.x, q.y);
       g.textBaseline = 'alphabetic';
     }
-  }
-
-  function drawShade() {
-    const p = screen(state.light.x, state.light.y);
-    // The logical circle is transformed with the same axes as the field.
-    g.save();
-    g.translate(p.x, p.y);
-    g.scale(sx, sy);
-    const radius = S.LIGHT_RADIUS;
-    const shade = g.createRadialGradient(0, 0, radius * .57, 0, 0, radius * 1.16);
-    shade.addColorStop(0, '#0b090600');
-    shade.addColorStop(.68, '#0b090611');
-    shade.addColorStop(1, '#0b0906a5');
-    g.fillStyle = shade;
-    g.fillRect(-p.x / sx - 3, -p.y / sy - 3, w / sx + 6, h / sy + 6);
-    g.restore();
-    g.save();
-    g.translate(p.x, p.y);
-    g.scale(sx, sy);
-    g.beginPath(); g.arc(0, 0, radius, 0, tau);
-    g.strokeStyle = '#f7d98538'; g.lineWidth = 1.3; g.stroke();
-    g.restore();
   }
 
   function drawHealth(m) {
@@ -277,55 +319,217 @@
     }
   }
 
-  function drawEffects() {
-    for (const scrap of scraps) {
-      const p = screen(scrap.x, scrap.y);
-      g.globalAlpha = Math.min(1, scrap.life);
-      roundRect(p.x - 10 * unit, p.y - 7 * unit, 20 * unit, 14 * unit, 2 * unit, '#13120f', '#766c5b');
-      roundRect(p.x + 12 * unit, p.y + 5 * unit, 10 * unit, 10 * unit, 2 * unit, '#9a6d39', '#e6b877');
-      g.globalAlpha = 1;
-    }
-    if (!motion.matches) {
-      for (const pulse of pulses) {
-        const p = screen(pulse.x, pulse.y);
-        const age = 1 - pulse.life / .22;
-        g.globalAlpha = (1 - age) * .85;
-        circle(p.x, p.y, (9 + age * 29) * unit, null, pulse.color, 3 * unit);
-      }
-      g.globalAlpha = 1;
-    }
-    for (const p of particles) {
-      const q = screen(p.x, p.y);
-      g.globalAlpha = Math.min(1, p.life / p.max);
-      if (p.text) {
-        g.fillStyle = p.color;
-        g.font = `800 ${Math.max(11, 12 * unit)}px system-ui`;
-        g.textAlign = 'center';
-        g.fillText(p.text, q.x, q.y);
-      } else {
-        circle(q.x, q.y, p.radius * unit, p.color);
-      }
+  function drawScrap(scrap, p) {
+    g.globalAlpha = Math.min(1, scrap.life);
+    roundRect(p.x - 10 * unit, p.y - 7 * unit, 20 * unit, 14 * unit, 2 * unit, '#13120f', '#766c5b');
+    roundRect(p.x + 12 * unit, p.y + 5 * unit, 10 * unit, 10 * unit, 2 * unit, '#9a6d39', '#e6b877');
+    g.globalAlpha = 1;
+  }
+
+  function drawPulse(pulse, p) {
+    const age = 1 - pulse.life / .22;
+    g.globalAlpha = (1 - age) * .85;
+    circle(p.x, p.y, (9 + age * 29) * unit, null, pulse.color, 3 * unit);
+    g.globalAlpha = 1;
+  }
+
+  function drawParticle(p, q) {
+    g.globalAlpha = Math.min(1, p.life / p.max);
+    if (p.text) {
+      g.fillStyle = p.color;
+      g.font = `800 ${Math.max(11, 12 * unit)}px system-ui`;
+      g.textAlign = 'center';
+      g.fillText(p.text, q.x, q.y);
+    } else {
+      circle(q.x, q.y, p.radius * unit, p.color);
     }
     g.globalAlpha = 1;
   }
 
+  // A box in canvas pixels, from CSS pixels around a point.
+  function box(x, y, left, top, right, bottom) {
+    return {
+      x0: Math.floor((x - left) * dpr) - 2, y0: Math.floor((y - top) * dpr) - 2,
+      x1: Math.ceil((x + right) * dpr) + 2, y1: Math.ceil((y + bottom) * dpr) + 2, paint: null
+    };
+  }
+
+  function put(list, area, paint) {
+    area.paint = paint;
+    list.push(area);
+  }
+
+  const touches = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+  const size = a => (a.x1 - a.x0) * (a.y1 - a.y0);
+
+  // Everything that can look different from one frame to the next, with the area it covers.
+  function collect(reveal) {
+    under.length = 0;
+    over.length = 0;
+    if (!motion.matches) {
+      for (const m of state.machines) {
+        if (m.health <= 0) continue;
+        const p = screen(m.x, m.y);
+        const spin = visualTime * (2 + m.health / 30);
+        put(under, box(p.x, p.y + 4 * unit, 14 * unit, 14 * unit, 14 * unit, 14 * unit), () => {
+          g.save();
+          g.translate(p.x, p.y);
+          g.scale(unit, unit);
+          drawWheel(spin, '#c4a35c');
+          g.restore();
+        });
+      }
+    }
+    const alpha = reveal ? 1 : Math.min(1, accumulator / S.DT);
+    for (const r of state.robots) {
+      const was = earlier.get(r);
+      let x = r.x, y = r.y, angle = r.angle;
+      if (was && alpha < 1) {
+        x = was.x + (x - was.x) * alpha;
+        y = was.y + (y - was.y) * alpha;
+        const turn = (angle - was.angle + 3 * Math.PI) % tau - Math.PI;
+        angle = was.angle + turn * alpha;
+      }
+      const p = screen(x, y);
+      const reach = (reveal && r.bad ? 31 : 18) * unit + 2;
+      put(under, box(p.x, p.y, reach, reach, reach, reach), () => drawRobot(p, angle, r.bad, reveal));
+    }
+    for (const m of state.machines) {
+      const p = screen(m.x, m.y);
+      const sparking = m.attacking && m.health > 0 && phase !== 'end' && phase !== 'reveal';
+      const reach = 53 * unit + 2;
+      put(over, sparking ? box(p.x, p.y, reach, reach, reach, reach)
+        : box(p.x, p.y, 29 * unit, -29 * unit, 29 * unit, 35 * unit + Math.max(4, 5 * unit)),
+      () => drawHealth(m));
+    }
+    for (const scrap of scraps) {
+      const p = screen(scrap.x, scrap.y);
+      put(over, box(p.x, p.y, 11 * unit, 8 * unit, 23 * unit, 16 * unit), () => drawScrap(scrap, p));
+    }
+    if (!motion.matches) {
+      for (const pulse of pulses) {
+        const p = screen(pulse.x, pulse.y);
+        const reach = 41 * unit;
+        put(over, box(p.x, p.y, reach, reach, reach, reach), () => drawPulse(pulse, p));
+      }
+    }
+    for (const particle of particles) {
+      const q = screen(particle.x, particle.y);
+      const wide = particle.text ? Math.max(11, 12 * unit) * 2 : particle.radius * unit;
+      const tall = particle.text ? Math.max(11, 12 * unit) : wide;
+      put(over, box(q.x, q.y, wide, tall, wide, particle.text ? tall / 2 : tall), () => drawParticle(particle, q));
+    }
+  }
+
+  // The lamp keeps moving toward the aim between steps, so it never trails the pointer.
+  function lampPosition() {
+    const { light, aim } = state;
+    const dx = aim.x - light.x, dy = aim.y - light.y;
+    const part = Math.min(1, 950 * accumulator / (Math.hypot(dx, dy) || 1));
+    const p = screen(light.x + dx * part, light.y + dy * part);
+    return { x: Math.round(p.x * dpr), y: Math.round(p.y * dpr) };
+  }
+
+  function centred(sprite, at) {
+    const x = at.x - sprite.width / 2, y = at.y - sprite.height / 2;
+    return { x0: x, y0: y, x1: x + sprite.width, y1: y + sprite.height };
+  }
+
+  // Repaints one area from the floor up. Painting an area twice gives the same pixels.
+  function paintArea(area, lamp, reveal, ox, oy) {
+    const x = area.x0, y = area.y0, width = area.x1 - x, height = area.y1 - y;
+    const shaken = ox || oy;
+    g.save();
+    g.beginPath();
+    g.rect(x, y, width, height);
+    g.clip();
+    if (shaken) {
+      g.fillStyle = '#211d16';
+      g.fillRect(x, y, width, height);
+      g.setTransform(1, 0, 0, 1, ox, oy);
+      g.drawImage(floorLayer, 0, 0);
+    } else g.drawImage(floorLayer, x, y, width, height, x, y, width, height);
+    const warm = centred(glowSprite, lamp);
+    if (touches(warm, area)) g.drawImage(glowSprite, warm.x0, warm.y0);
+    if (shaken) g.drawImage(fixedLayer, 0, 0);
+    else g.drawImage(fixedLayer, x, y, width, height, x, y, width, height);
+    g.setTransform(dpr, 0, 0, dpr, ox, oy);
+    for (const item of under) if (touches(item, area)) item.paint();
+    if (!reveal) {
+      g.setTransform(1, 0, 0, 1, ox, oy);
+      const lit = centred(shadeSprite, lamp);
+      if (touches(lit, area)) g.drawImage(shadeSprite, lit.x0, lit.y0);
+      // Plain darkness around the sprite, cut to this area.
+      const left = x - 8, top = y - 8, right = area.x1 + 8, bottom = area.y1 + 8;
+      const inTop = Math.max(top, Math.min(bottom, lit.y0));
+      const inBottom = Math.max(top, Math.min(bottom, lit.y1));
+      g.fillStyle = '#0b0906a5';
+      if (inTop > top) g.fillRect(left, top, right - left, inTop - top);
+      if (bottom > inBottom) g.fillRect(left, inBottom, right - left, bottom - inBottom);
+      if (lit.x0 > left) g.fillRect(left, inTop, Math.min(right, lit.x0) - left, inBottom - inTop);
+      if (right > lit.x1) g.fillRect(Math.max(left, lit.x1), inTop, right - Math.max(left, lit.x1), inBottom - inTop);
+      g.setTransform(dpr, 0, 0, dpr, ox, oy);
+    }
+    for (const item of over) if (touches(item, area)) item.paint();
+    g.restore();
+  }
+
+  // Joins boxes that are close together and trims them to the canvas.
+  function gather(boxes) {
+    const areas = [];
+    for (const b of boxes) {
+      let next = {
+        x0: Math.max(0, b.x0), y0: Math.max(0, b.y0),
+        x1: Math.min(canvas.width, b.x1), y1: Math.min(canvas.height, b.y1)
+      };
+      if (next.x1 <= next.x0 || next.y1 <= next.y0) continue;
+      for (let i = 0; i < areas.length; i++) {
+        const a = areas[i];
+        const both = {
+          x0: Math.min(a.x0, next.x0), y0: Math.min(a.y0, next.y0),
+          x1: Math.max(a.x1, next.x1), y1: Math.max(a.y1, next.y1)
+        };
+        if (size(both) > size(a) + size(next) + 1500) continue;
+        next = both;
+        areas.splice(i, 1);
+        i = -1;
+      }
+      areas.push(next);
+    }
+    return areas;
+  }
+
   function draw() {
     if (!w || !h) return;
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.fillStyle = '#211d16';
-    g.fillRect(0, 0, w, h);
-    g.save();
-    if (shake > 0 && !motion.matches) {
-      g.translate(Math.sin(visualTime * 103) * shake, Math.cos(visualTime * 91) * shake);
-    }
-    drawFloor();
-    for (const m of state.machines) drawMachine(m);
     const reveal = phase === 'reveal' || phase === 'end';
-    for (const r of state.robots) drawRobot(r, reveal);
-    if (!reveal) drawShade();
-    for (const m of state.machines) drawHealth(m);
-    drawEffects();
-    g.restore();
+    let broken = '';
+    for (const m of state.machines) broken += m.health <= 0 ? '1' : '0';
+    if (broken !== paintedBroken) {
+      paintFixed();
+      paintedBroken = broken;
+      repaintAll = true;
+    }
+    const shaking = shake > 0 && !motion.matches;
+    const ox = shaking ? Math.round(Math.sin(visualTime * 103) * shake * dpr) : 0;
+    const oy = shaking ? Math.round(Math.cos(visualTime * 91) * shake * dpr) : 0;
+    collect(reveal);
+    const lamp = lampPosition();
+    const boxes = lastBoxes.concat(under, over);
+    if (!paintedLamp || lamp.x !== paintedLamp.x || lamp.y !== paintedLamp.y) {
+      for (const at of paintedLamp ? [paintedLamp, lamp] : [lamp]) {
+        boxes.push(centred(glowSprite, at), centred(shadeSprite, at));
+      }
+    }
+    const whole = [{ x0: 0, y0: 0, x1: canvas.width, y1: canvas.height }];
+    let areas = repaintAll || shaking || reveal !== paintedReveal ? whole : gather(boxes);
+    if (areas.reduce((sum, a) => sum + size(a), 0) > .7 * canvas.width * canvas.height) areas = whole;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    for (const area of areas) paintArea(area, lamp, reveal, ox, oy);
+    lastBoxes = under.concat(over);
+    paintedLamp = lamp;
+    paintedReveal = reveal;
+    // A shaken picture has to be painted over once more in full.
+    repaintAll = shaking;
   }
 
   function initAudio() {
@@ -411,7 +615,7 @@
   function updateEffects(dt) {
     for (const p of particles) {
       p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt;
-      if (!p.text) { p.vx *= .97; p.vy *= .97; }
+      if (!p.text) { const drag = Math.pow(.97, dt * 60); p.vx *= drag; p.vy *= drag; }
     }
     particles = particles.filter(p => p.life > 0);
     for (const scrap of scraps) scrap.life -= dt;
@@ -420,22 +624,35 @@
     pulses = pulses.filter(p => p.life > 0);
     shake = Math.max(0, shake - dt * 19);
     feedbackTime = Math.max(0, feedbackTime - dt);
-    if (!feedbackTime) feedback.classList.remove('visible');
+    if (!feedbackTime && feedback.classList.contains('visible')) feedback.classList.remove('visible');
   }
+
+  // Page elements are written only when their value changes.
+  const written = new Map();
+  function write(key, value, apply) {
+    if (written.get(key) === value) return;
+    written.set(key, value);
+    apply(value);
+  }
+  const text = (id, value) => write(id, value, v => { byId(id).textContent = v; });
+  const breakMarks = [...byId('breaks').children];
 
   function refreshHud() {
     const time = phase === 'start' ? 0 : state.time;
     const remain = Math.max(0, Math.ceil(S.DAWN - time));
-    byId('score').textContent = cash(phase === 'start' ? 0 : state.money);
-    byId('clock').textContent = Math.floor(remain / 60) + ':' + String(remain % 60).padStart(2, '0');
-    byId('time-bar').style.width = (remain / S.DAWN * 100) + '%';
+    text('score', cash(phase === 'start' ? 0 : state.money));
+    text('clock', Math.floor(remain / 60) + ':' + String(remain % 60).padStart(2, '0'));
+    write('dawn', (remain / S.DAWN * 100) + '%', v => { byId('time-bar').style.width = v; });
     const broken = phase === 'start' ? 0 : state.machines.filter(m => !m.health).length;
-    byId('breaks').setAttribute('aria-label', broken + ' of 3 machines broken');
-    [...byId('breaks').children].forEach((el, i) => el.classList.toggle('broken', i < broken));
+    write('broken', broken, v => {
+      byId('breaks').setAttribute('aria-label', v + ' of 3 machines broken');
+      breakMarks.forEach((el, i) => el.classList.toggle('broken', i < v));
+    });
     const remaining = Math.max(0, state.orderReady - state.time);
-    orderButton.disabled = phase !== 'play' || remaining > 0;
-    byId('order-detail').textContent = remaining && phase === 'play' ? Math.ceil(remaining) + 's' : cash(S.ORDER_COST);
-    byId('order-progress').style.width = (1 - remaining / S.ORDER_COOLDOWN) * 100 + '%';
+    write('disabled', phase !== 'play' || remaining > 0, v => { orderButton.disabled = v; });
+    text('order-detail', remaining && phase === 'play' ? Math.ceil(remaining) + 's' : cash(S.ORDER_COST));
+    write('cooldown', Math.round((1 - remaining / S.ORDER_COOLDOWN) * 1000) / 10 + '%',
+      v => { byId('order-progress').style.width = v; });
     let hint = '';
     if (phase === 'play' && !feedbackTime) {
       if (time < 5) hint = 'Follow the sparks.';
@@ -443,7 +660,7 @@
       else if (time < 15) hint = 'Each delivery earns $10.';
       else if (time < 22) hint = 'More robots, more money.';
     } else if (phase === 'reveal') hint = 'The lights are on.';
-    byId('hint').textContent = hint;
+    text('hint', hint);
   }
 
   function start() {
@@ -507,13 +724,14 @@
         if (state.result || state.time > 14) state = S.create(814);
       }
       while (accumulator >= S.DT) {
+        for (const r of state.robots) earlier.set(r, { x: r.x, y: r.y, angle: r.angle });
         S.step(state);
         handleEvents();
         accumulator -= S.DT;
         if (phase === 'play' && state.result) { reveal(); break; }
       }
     } else if (phase === 'reveal' && phaseTime >= 1.5) showEnd();
-    else if (phase === 'end' && phaseTime >= .6) action.disabled = false;
+    else if (phase === 'end' && phaseTime >= .6 && action.disabled) action.disabled = false;
     updateEffects(dt);
     refreshHud();
     draw();

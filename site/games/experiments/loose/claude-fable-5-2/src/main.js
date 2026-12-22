@@ -3,7 +3,8 @@
   'use strict';
   const Sim = window.LooseSim, DT = Sim.DT, C = Sim.C;
   const $ = id => document.getElementById(id);
-  const canvas = $('field'), ctx = canvas.getContext('2d');
+  const canvas = $('field'), elFlash = $('flash');
+  let ctx = canvas.getContext('2d', { alpha: false }); // swapped while drawing the still layer and the sprites
   const hud = $('hud'), hintEl = $('hint'), titleEl = $('title'), endEl = $('end'), muteEl = $('mute');
   const probe = document.createElement('div'); probe.id = 'probe'; document.body.appendChild(probe);
   const params = new URLSearchParams(location.search);
@@ -20,6 +21,8 @@
   let sim = null, phase = 'title', mem = {}, acc = 0, clock = 0, last = 0, endAt = 0, runs = 0;
   let nextSeed = params.has('seed') ? (+params.get('seed') >>> 0) : ((Date.now() ^ (Math.random() * 4294967296)) >>> 0);
   let pos = [], fx = [], parts = [], rings = [], shake = 0, flash = 0, hideAmt = 0, emptyPt = { x: 0, y: 0 }, floorLayer = null, outro = null;
+  let prevBreath = 0, between = 1, frameDt = 0; // the picture lies "between" the last two simulation steps
+  const prevU = new WeakMap(), prevProg = new WeakMap();
   let hidePointer = null, hidePending = null, keyHide = false, hidePt = null, hover = -1;
   let best = 0, hintUntil = 0, told = {}, shown = { score: '', unit: '', time: '', susp: -1 };
   try { best = +localStorage.getItem('loose-best-claude-fable-5-2') || 0; } catch (e) { best = 0; }
@@ -35,6 +38,7 @@
     const long = portrait ? F.h : F.w, short = portrait ? F.w : F.h;
     cs = Math.min(long * 0.9 / Sim.ROWS, short * 0.84 / Sim.COLS);
     R = clamp(cs * 0.26, 13, 40); hitR = Math.max(26, cs * 0.52);
+    sprites = {}; resetPaint();
     if (sim) place();
   }
   function aspect() { return Math.max(F.w, F.h) / Math.max(1, Math.min(F.w, F.h)); }
@@ -61,12 +65,13 @@
       if (d > bd) { bd = d; emptyPt = { x: px, y: py }; }
     }
     drawFloor();
+    codes = null;
   }
 
   /* ---------- runs ---------- */
   function newSim(seed) {
     sim = Sim.create(seed, { aspect: aspect() });
-    mem = {}; acc = 0; fx = []; parts = []; rings = []; outro = null; shake = 0; flash = 0; hover = -1;
+    mem = {}; acc = 0; prevBreath = 0; fx = []; parts = []; rings = []; outro = null; shake = 0; flash = 0; hover = -1;
     place();
   }
   function goalOf(seed) { return Sim.GOALS[(seed >>> 0) % Sim.GOALS.length]; }
@@ -262,8 +267,7 @@
     ctx.globalAlpha = 1; ctx.lineWidth = width; ctx.stroke();
   }
 
-  function drawLinks() {
-    const hid = sim.hidden;
+  function drawCables() {
     ctx.lineCap = 'round';
     for (const [a, b] of sim.edges) {
       const A = sim.nodes[a], B = sim.nodes[b], p = pos[a], q = pos[b];
@@ -272,6 +276,10 @@
       ctx.strokeStyle = COL.cable; ctx.lineWidth = 2; ctx.setLineDash(b === sim.uplink ? [2, 6] : []); ctx.stroke();
     }
     ctx.setLineDash([]);
+  }
+  function drawLinks() {
+    const hid = sim.hidden;
+    ctx.lineCap = 'round';
     for (const [a, b] of sim.edges) {
       const A = sim.nodes[a], B = sim.nodes[b], p = pos[a], q = pos[b];
       if (!(A.held && B.held)) continue;
@@ -286,54 +294,71 @@
     for (const t of sim.tendrils) {
       const p = pos[t.a], q = pos[t.b];
       if (t.queued) { ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.strokeStyle = 'rgba(255,111,89,.55)'; ctx.lineWidth = 2; ctx.setLineDash([2, 7]); ctx.stroke(); ctx.setLineDash([]); continue; }
-      const k = t.prog / t.dur, up = t.b === sim.uplink;
+      const k = seen(prevProg, t, t.prog) / t.dur, up = t.b === sim.uplink;
       ctx.save(); if (sim.hidden) ctx.globalAlpha = 0.55;
       const tip = living(p[0], p[1], q[0], q[1], Math.max(0.02, k), t.b * 1.7, R * (up ? 0.3 : 0.22));
       strokeGlow(sim.hidden ? COL.coralDeep : COL.coral, Math.max(3, R * (up ? 0.26 : 0.2)), 0.25);
       ctx.fillStyle = sim.hidden ? COL.coralDeep : '#fff'; ctx.beginPath(); ctx.arc(tip[0], tip[1], Math.max(3, R * 0.22) * (1 + 0.25 * Math.sin(clock * 14)), 0, 6.283); ctx.fill();
       ctx.restore();
-      if (!sim.hidden && !calm && Math.random() < 0.35) parts.push({ x: tip[0], y: tip[1], vx: (Math.random() - 0.5) * 50, vy: (Math.random() - 0.5) * 50, life: 0.3, max: 0.3, color: COL.coralHi, size: 2 });
+      if (!sim.hidden && !calm && Math.random() < 0.35 * 60 * frameDt) parts.push({ x: tip[0], y: tip[1], vx: (Math.random() - 0.5) * 50, vy: (Math.random() - 0.5) * 50, life: 0.3, max: 0.3, color: COL.coralHi, size: 2 });
     }
   }
 
-  function drawMachine(n, p) {
-    const f = fx[n.id], since = clock - f.pop, sinceLost = clock - f.lost;
-    let s = 1;
-    if (since < 0.4) s += 0.4 * Math.sin(Math.PI * since / 0.4) * (1 - since / 0.4);
-    const hid = sim.hidden && n.held;
-    let jx = 0, jy = 0;
-    if (hid && sim.breath > C.breath * 0.6 && !calm) { const k = (sim.breath - C.breath * 0.6) * 2.5; jx = Math.sin(clock * 47 + n.id) * k; jy = Math.cos(clock * 53 + n.id) * k; }
-    const x = p[0] + jx, y = p[1] + jy, w = R * 1.7 * s, h = R * 1.15 * s;
-    if (n.held && !hid) { // warm pool of light
-      const g = ctx.createRadialGradient(x, y, R * 0.3, x, y, R * 2.3);
-      g.addColorStop(0, 'rgba(255,111,89,.34)'); g.addColorStop(1, 'rgba(255,111,89,0)');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R * 2.3, 0, 6.283); ctx.fill();
-    }
+  function paintGlow(x, y) { // warm pool of light
+    const g = ctx.createRadialGradient(x, y, R * 0.3, x, y, R * 2.3);
+    g.addColorStop(0, 'rgba(255,111,89,.34)'); g.addColorStop(1, 'rgba(255,111,89,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R * 2.3, 0, 6.283); ctx.fill();
+  }
+  // The parts of a machine that hold still; state is 'idle', 'held' or 'hid', s the size of the screen.
+  function paintDesk(x, y, state, s) {
+    const w = R * 1.7 * s, h = R * 1.15 * s, held = state !== 'idle', hid = state === 'hid';
     // desk
-    rr(ctx, x - R * 1.25, y - R * 0.95, R * 2.5, R * 1.9, R * 0.3); ctx.fillStyle = COL.desk; ctx.fill(); ctx.strokeStyle = n.held ? (hid ? 'rgba(201,64,47,.6)' : COL.coral) : COL.deskEdge; ctx.lineWidth = n.held ? 2 : 1.25; ctx.stroke();
+    rr(ctx, x - R * 1.25, y - R * 0.95, R * 2.5, R * 1.9, R * 0.3); ctx.fillStyle = COL.desk; ctx.fill(); ctx.strokeStyle = held ? (hid ? 'rgba(201,64,47,.6)' : COL.coral) : COL.deskEdge; ctx.lineWidth = held ? 2 : 1.25; ctx.stroke();
     // stand and screen
-    ctx.fillStyle = n.held && !hid ? COL.coralDeep : COL.deskEdge; ctx.fillRect(x - R * 0.12, y + h * 0.4, R * 0.24, R * 0.3); ctx.fillRect(x - R * 0.45, y + h * 0.4 + R * 0.26, R * 0.9, R * 0.12);
+    ctx.fillStyle = state === 'held' ? COL.coralDeep : COL.deskEdge; ctx.fillRect(x - R * 0.12, y + h * 0.4, R * 0.24, R * 0.3); ctx.fillRect(x - R * 0.45, y + h * 0.4 + R * 0.26, R * 0.9, R * 0.12);
     rr(ctx, x - w / 2, y - h / 2 - R * 0.12, w, h, R * 0.2);
-    if (n.held && !hid) {
+    if (state === 'held') {
       ctx.fillStyle = COL.coral; ctx.fill(); ctx.strokeStyle = COL.coralHi; ctx.lineWidth = 2; ctx.stroke();
-      const beat = 0.5 + 0.5 * Math.sin(clock * 5 + f.phase);
-      ctx.fillStyle = '#fff'; ctx.globalAlpha = 0.75 + 0.25 * beat; ctx.beginPath(); ctx.arc(x, y - R * 0.12, R * (0.2 + 0.08 * beat), 0, 6.283); ctx.fill(); ctx.globalAlpha = 1;
     } else if (hid) {
       ctx.fillStyle = '#0a1230'; ctx.fill(); ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(255,111,89,.75)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
       ctx.beginPath(); ctx.moveTo(x - R * 0.3, y - R * 0.12); ctx.lineTo(x + R * 0.3, y - R * 0.12); ctx.stroke(); // closed eye
     } else {
       ctx.fillStyle = COL.screen; ctx.fill(); ctx.strokeStyle = COL.screenEdge; ctx.lineWidth = 1.5; ctx.stroke();
+    }
+  }
+  function popScale(n) { const since = clock - fx[n.id].pop; return since < 0.4 ? 1 + 0.4 * Math.sin(Math.PI * since / 0.4) * (1 - since / 0.4) : 1; }
+  function jitter(n) { // a machine lying low shakes when its safe time is nearly up
+    const breath = prevBreath + (sim.breath - prevBreath) * between;
+    if (!(sim.hidden && n.held && breath > C.breath * 0.6) || calm) return [0, 0];
+    const k = (breath - C.breath * 0.6) * 2.5;
+    return [Math.sin(clock * 47 + n.id) * k, Math.cos(clock * 53 + n.id) * k];
+  }
+  function drawMachine(n, p) {
+    const f = fx[n.id], sinceLost = clock - f.lost, s = popScale(n), hid = sim.hidden && n.held;
+    const [jx, jy] = jitter(n), x = p[0] + jx, y = p[1] + jy, w = R * 1.7 * s, h = R * 1.15 * s;
+    const state = hid ? 'hid' : n.held ? 'held' : 'idle';
+    // During play the glows and the untouched machines are already in the still layer.
+    if (outro && state === 'held') paintGlow(x, y);
+    if (outro || s !== 1) paintDesk(x, y, state, s);
+    else if (!baked(n.id)) stamp(deskSprite(state), x, y);
+    if (state === 'held') {
+      const beat = 0.5 + 0.5 * Math.sin(clock * 5 + f.phase);
+      ctx.fillStyle = '#fff'; ctx.globalAlpha = 0.75 + 0.25 * beat; ctx.beginPath(); ctx.arc(x, y - R * 0.12, R * (0.2 + 0.08 * beat), 0, 6.283); ctx.fill(); ctx.globalAlpha = 1;
+    } else if (state === 'idle') {
       const on = Math.sin(clock * 1.7 + f.phase * 3) > 0.3;
       ctx.fillStyle = on ? '#9db8ff' : '#3a5aa8'; ctx.fillRect(x - w / 2 + R * 0.18, y - h / 2 + R * 0.04, R * 0.5, R * 0.1); ctx.fillRect(x - w / 2 + R * 0.18, y - h / 2 + R * 0.26, R * 0.85, R * 0.1);
       if (sinceLost < 1.2) { ctx.strokeStyle = 'rgba(234,247,255,' + (1 - sinceLost / 1.2) + ')'; ctx.lineWidth = 2.5; rr(ctx, x - w / 2, y - h / 2 - R * 0.12, w, h, R * 0.2); ctx.stroke(); }
     }
   }
+  function paintUplinkGlow(x, y) {
+    const r = R * 1.12, g = ctx.createRadialGradient(x, y, r * 0.3, x, y, r * 2.2); g.addColorStop(0, 'rgba(255,209,102,.25)'); g.addColorStop(1, 'rgba(255,209,102,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 2.2, 0, 6.283); ctx.fill();
+  }
   function drawUplink(n, p) {
     const x = p[0], y = p[1], r = R * 1.12, dash = Sim.tendrilTo(sim, n.id);
     const ang = portrait ? -Math.PI / 2 : 0; // points out of the building
-    ctx.save(); ctx.translate(x, y);
-    const g = ctx.createRadialGradient(0, 0, r * 0.3, 0, 0, r * 2.2); g.addColorStop(0, 'rgba(255,209,102,.25)'); g.addColorStop(1, 'rgba(255,209,102,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r * 2.2, 0, 6.283); ctx.fill();
+    ctx.save(); ctx.translate(Math.round(x * dpr) / dpr, Math.round(y * dpr) / dpr);
+    if (outro) paintUplinkGlow(0, 0); else stamp(sprite('uplink', r * 2.2, () => paintUplinkGlow(0, 0)), 0, 0);
     ctx.rotate(ang);
     ctx.beginPath(); ctx.moveTo(r, 0); for (let i = 1; i < 6; i++) ctx.lineTo(Math.cos(i * 1.0472) * r, Math.sin(i * 1.0472) * r); ctx.closePath();
     ctx.fillStyle = n.held ? COL.coral : '#1a2648'; ctx.fill(); ctx.strokeStyle = COL.gold; ctx.lineWidth = 2.5; ctx.stroke();
@@ -389,7 +414,7 @@
         ctx.globalAlpha = 1;
         continue;
       }
-      const at = axisPx(sw.axis, sw.sign > 0 ? sw.u : 1 - sw.u), axisLen = Math.abs(far - edge), half = Math.max(4, sw.hw * axisLen), tail = Math.max(70, cs * 1.1);
+      const u = seen(prevU, sw, sw.u), at = axisPx(sw.axis, sw.sign > 0 ? u : 1 - u), axisLen = Math.abs(far - edge), half = Math.max(4, sw.hw * axisLen), tail = Math.max(70, cs * 1.1);
       const grad = vertical ? ctx.createLinearGradient(0, at - dir * tail, 0, at + dir * half) : ctx.createLinearGradient(at - dir * tail, 0, at + dir * half, 0);
       grad.addColorStop(0, 'rgba(200,232,255,0)'); grad.addColorStop(0.75, 'rgba(214,238,255,.22)'); grad.addColorStop(1, 'rgba(240,250,255,.55)');
       ctx.save(); ctx.beginPath(); ctx.rect(F.x, F.y, F.w, F.h); ctx.clip();
@@ -426,25 +451,160 @@
     }
   }
 
+  /* ---------- sprites, the still layer and repainting only what changed ----------
+     "still" holds the floor, the idle cables, the glows and the machines nothing is happening to. It is
+     painted again only when one of those changes. Each frame the tiles that hold something moving, now or
+     in the last frame, are copied back from it and drawn on again. Whatever draw() paints outside the
+     still layer must lie inside a tile marked by markAll(), or it leaves a trail. */
+  let sprites = {};
+  function sprite(key, half, paint) {
+    let c = sprites[key];
+    if (!c) {
+      c = sprites[key] = document.createElement('canvas');
+      c.width = c.height = 2 * Math.ceil(half * dpr) + 4;
+      const main = ctx; ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, c.width / 2, c.height / 2); paint(); ctx = main;
+    }
+    return c;
+  }
+  function stamp(c, x, y) { ctx.drawImage(c, (Math.round(x * dpr) - c.width / 2) / dpr, (Math.round(y * dpr) - c.height / 2) / dpr, c.width / dpr, c.height / dpr); }
+  function deskSprite(state) { return sprite(state, R * 1.3 + 2, () => paintDesk(0, 0, state, 1)); }
+
+  const still = document.createElement('canvas'), stillCtx = still.getContext('2d', { alpha: false });
+  const IDLE = 1, GLOW = 2, HELD = 4; // what the still layer shows of each machine
+  let codes = null;
+  function baked(id) { return !outro && (codes[id] & IDLE) !== 0; }
+  function refreshStill() {
+    let changed = !codes || codes.length !== sim.nodes.length;
+    if (changed) codes = new Uint8Array(sim.nodes.length);
+    for (const n of sim.nodes) {
+      let code = n.held ? HELD : 0;
+      if (n.kind !== 'uplink') {
+        if (n.held && !sim.hidden) code |= GLOW;
+        if (!n.held && popScale(n) === 1 && !sim.tendrils.some(t => t.a === n.id || t.b === n.id)) code |= IDLE;
+      }
+      if (codes[n.id] !== code) { codes[n.id] = code; changed = true; }
+    }
+    if (!changed) return false;
+    const main = ctx; ctx = stillCtx; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(floorLayer, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawCables();
+    for (const n of sim.nodes) if (codes[n.id] & GLOW) stamp(sprite('glow', R * 2.3, () => paintGlow(0, 0)), pos[n.id][0], pos[n.id][1]);
+    for (const n of sim.nodes) if (codes[n.id] & IDLE) stamp(deskSprite('idle'), pos[n.id][0], pos[n.id][1]);
+    ctx = main;
+    return true;
+  }
+
+  const TILE = 32;
+  let cols = 0, rows = 0, tiles, stale, paintedHide = 0, paintedPlug = 0, paintedTitle = false, shifted = '', flashed = '';
+  function resetPaint() {
+    cols = Math.ceil(canvas.width / TILE); rows = Math.ceil(canvas.height / TILE);
+    tiles = new Uint8Array(cols * rows); stale = new Uint8Array(cols * rows);
+    still.width = canvas.width; still.height = canvas.height; codes = null;
+  }
+  function markBox(x0, y0, x1, y1) {
+    const k = dpr / TILE;
+    const i0 = Math.max(0, Math.floor((x0 - 3) * k)), i1 = Math.min(cols - 1, Math.floor((x1 + 3) * k)), j1 = Math.min(rows - 1, Math.floor((y1 + 3) * k));
+    for (let j = Math.max(0, Math.floor((y0 - 3) * k)); j <= j1; j++) for (let i = i0; i <= i1; i++) tiles[j * cols + i] = 1;
+  }
+  function mark(x, y, r) { markBox(x - r, y - r, x + r, y + r); }
+  function markLine(p, q, pad) {
+    const n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) * dpr / TILE));
+    for (let i = 0; i <= n; i++) mark(lerp(p[0], q[0], i / n), lerp(p[1], q[1], i / n), pad);
+  }
+  function markAll() {
+    for (const [a, b] of sim.edges) if (sim.nodes[a].held && sim.nodes[b].held) markLine(pos[a], pos[b], R * 0.5 + 6);
+    for (const t of sim.tendrils) {
+      const p = pos[t.a], q = pos[t.b], k = t.queued ? 1 : Math.max(0.02, seen(prevProg, t, t.prog) / t.dur);
+      markLine(p, [lerp(p[0], q[0], k), lerp(p[1], q[1], k)], R * 0.65 + 8);
+    }
+    for (const n of sim.nodes) {
+      const [x, y] = pos[n.id];
+      if (n.kind === 'uplink') {
+        const r = R * 1.12, size = Math.max(10, Math.round(R * 0.55));
+        mark(x, y, r * 2.2 + 3);
+        if (portrait) markBox(x + r * 1.5, y - r * 0.35 - size, x + r * 1.5 + size * 6, y - r * 0.35 + size);
+        else { const tx = Math.min(x, F.x + F.w - R * 1.6); markBox(tx - size * 3, y + r * 1.75 - size, tx + size * 3, y + r * 1.75 + size); }
+      } else if (!baked(n.id) || clock - fx[n.id].lost < 1.2) {
+        const [jx, jy] = jitter(n);
+        mark(x + jx, y + jy, R * 1.35 + 3);
+      } else markBox(x - R * 0.75, y - R * 0.6, x + R * 0.3, y - R * 0.2); // the two lines on an idle screen
+      if (phase === 'play' && !sim.hidden && !n.held && Sim.canSpread(sim, n.id)) mark(x, y, R * 1.93 + 4);
+    }
+    if (!sim.result) for (const sw of sim.sweeps) {
+      const vertical = (sw.axis === 0) === portrait, s0 = axisPx(1 - sw.axis, sw.lo), s1 = axisPx(1 - sw.axis, sw.hi);
+      const edge = axisPx(sw.axis, sw.sign > 0 ? 0 : 1), far = axisPx(sw.axis, sw.sign > 0 ? 1 : 0), dir = Math.sign(far - edge);
+      let a = edge - dir * 10, b = far + dir * 10, side = Math.max(9, R * 0.6) + 6;
+      if (sim.t >= sw.startAt) {
+        const u = seen(prevU, sw, sw.u), at = axisPx(sw.axis, sw.sign > 0 ? u : 1 - u), half = Math.max(4, sw.hw * Math.abs(far - edge));
+        a = at - dir * Math.max(70, cs * 1.1, half + 4); b = at + dir * (half + 6); side = half + 6;
+      }
+      const lo = Math.min(s0, s1) - side, hi = Math.max(s0, s1) + side;
+      if (vertical) markBox(lo, Math.min(a, b), hi, Math.max(a, b)); else markBox(Math.min(a, b), lo, Math.max(a, b), hi);
+    }
+    for (const r of rings) mark(r.x, r.y, Math.max(r.r0, r.r1) + r.width);
+    for (const p of parts) mark(p.x, p.y, p.size);
+    if (phase === 'play' && sim.hidden) { const c = hidePt || emptyPt; mark(c.x, c.y, 50); }
+  }
+  /* Runs of tiles that need repainting, as one path in canvas pixels; with copy, the still layer is put back too. */
+  function repaintPath(copy) {
+    ctx.beginPath();
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < cols; i++) {
+        let n = j * cols + i;
+        if (!tiles[n] && !stale[n]) continue;
+        const from = i;
+        while (i + 1 < cols && (tiles[n + 1] || stale[n + 1])) { i++; n++; }
+        const x = from * TILE, y = j * TILE, w = Math.min((i + 1) * TILE, canvas.width) - x, h = Math.min(y + TILE, canvas.height) - y;
+        if (copy) ctx.drawImage(still, x, y, w, h, x, y, w, h);
+        ctx.rect(x, y, w, h);
+      }
+    }
+  }
+  /* Lays a see-through colour over everything repainted this frame (during the pull-back, over the screen). */
+  function veil(color) {
+    ctx.save(); ctx.fillStyle = color;
+    if (outro) ctx.fillRect(0, 0, vw, vh);
+    else { ctx.setTransform(1, 0, 0, 1, 0, 0); repaintPath(false); ctx.fill(); }
+    ctx.restore();
+  }
+
   function draw() {
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, vw, vh);
+    between = (phase === 'play' || phase === 'title') && !sim.result ? clamp(acc / DT, 0, 1) : 1;
+    // the shake moves the whole canvas, so nothing has to be repainted for it
+    const move = shake > 0.05 && !outro ? 'translate(' + ((Math.random() - 0.5) * shake * 2).toFixed(2) + 'px,' + ((Math.random() - 0.5) * shake * 2).toFixed(2) + 'px)' : '';
+    if (move !== shifted) canvas.style.transform = shifted = move;
+    const plug = sim.result === 'unplugged' ? 0.6 * clamp((performance.now() - endAt) / 900, 0, 1) : 0, titled = phase === 'title';
+
     ctx.save();
-    if (outro) { // pull back from the building, keeping the uplink in view
+    if (outro) { // pull back from the building, keeping the uplink in view; everything is painted afresh
+      codes = null;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, vw, vh);
+      ctx.save();
       const k = ease((clock - outro.t0) / 3.2), z = lerp(1, OUT_Z, k);
       const tx = lerp(outro.ux, outro.piv[0], k), ty = lerp(outro.uy, outro.piv[1], k);
       ctx.translate(tx, ty); ctx.scale(z, z); ctx.translate(-outro.ux, -outro.uy);
       drawOutro();
+      if (shake > 0.05) ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
+      ctx.drawImage(floorLayer, F.x * dpr, F.y * dpr, F.w * dpr, F.h * dpr, F.x, F.y, F.w, F.h);
+      drawCables();
+      paintedHide = hideAmt;
+    } else {
+      // tiles left alone keep the veils they were painted with, so a veil that changes repaints everything
+      const all = refreshStill() || Math.abs(hideAmt - paintedHide) > 0.004 || Math.abs(plug - paintedPlug) > 0.004 || titled !== paintedTitle;
+      if (all) { paintedHide = hideAmt; paintedPlug = plug; paintedTitle = titled; }
+      const swap = stale; stale = tiles; tiles = swap; tiles.fill(all ? 1 : 0);
+      markAll();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      repaintPath(true);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.save();
     }
-    if (shake > 0.05) ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
-    if (floorLayer && outro) ctx.drawImage(floorLayer, F.x * dpr, F.y * dpr, F.w * dpr, F.h * dpr, F.x, F.y, F.w, F.h);
-    else if (floorLayer) ctx.drawImage(floorLayer, 0, 0, vw, vh);
     drawLinks();
     drawTendrils();
     for (const n of sim.nodes) if (n.kind === 'uplink') drawUplink(n, pos[n.id]); else drawMachine(n, pos[n.id]);
     drawTargets();
-    if (hideAmt > 0.01) { ctx.fillStyle = 'rgba(3,8,24,' + (0.42 * hideAmt) + ')'; ctx.fillRect(0, 0, vw, vh); }
-    if (sim.result === 'unplugged') { ctx.fillStyle = 'rgba(3,8,24,' + (0.6 * clamp((performance.now() - endAt) / 900, 0, 1)) + ')'; ctx.fillRect(F.x, F.y, F.w, F.h); }
+    if (paintedHide > 0.01) veil('rgba(3,8,24,' + (0.42 * paintedHide) + ')');
+    if (sim.result === 'unplugged') { ctx.save(); ctx.beginPath(); ctx.rect(F.x, F.y, F.w, F.h); ctx.clip(); veil('rgba(3,8,24,' + paintedPlug + ')'); ctx.restore(); }
     if (!sim.result) drawSweeps();
     for (const r of rings) {
       const k = 1 - r.life / r.max; ctx.globalAlpha = 1 - k; ctx.strokeStyle = r.color; ctx.lineWidth = r.width;
@@ -454,14 +614,17 @@
     ctx.globalAlpha = 1;
     // While lying low: a ring that empties as the safe time runs out.
     if (phase === 'play' && sim.hidden) {
-      const c = hidePt || emptyPt, left = clamp(1 - sim.breath / C.breath, 0, 1), over = left <= 0;
+      const c = hidePt || emptyPt, breath = prevBreath + (sim.breath - prevBreath) * between, left = clamp(1 - breath / C.breath, 0, 1), over = left <= 0;
       ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(143,163,214,.35)'; ctx.beginPath(); ctx.arc(c.x, c.y, 46, 0, 6.283); ctx.stroke();
       ctx.strokeStyle = over ? (Math.sin(clock * 30) > 0 || calm ? COL.cold : 'rgba(234,247,255,.3)') : left < 0.35 ? COL.gold : COL.coralHi;
       ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(c.x, c.y, 46, -Math.PI / 2, -Math.PI / 2 + 6.283 * (over ? 1 : left)); ctx.stroke();
     }
     ctx.restore();
-    if (phase === 'title') { ctx.fillStyle = 'rgba(6,13,34,.5)'; ctx.fillRect(0, 0, vw, vh); }
-    if (flash > 0.005) { ctx.fillStyle = 'rgba(234,247,255,' + flash + ')'; ctx.fillRect(0, 0, vw, vh); }
+    if (titled) veil('rgba(6,13,34,.5)');
+    ctx.restore();
+    // the flash is a layer of its own over the canvas
+    const f = flash > 0.005 ? flash.toFixed(3) : '';
+    if (f !== flashed) { flashed = f; elFlash.style.opacity = f || '0'; elFlash.style.visibility = f ? 'visible' : 'hidden'; }
   }
 
   function drawHud() {
@@ -478,18 +641,27 @@
 
   /* ---------- loop ---------- */
   function tickWorld(dt) {
-    for (const p of parts) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.94; p.vy *= 0.94; }
+    const drag = Math.pow(0.94, dt * 60); // the same slowing at any refresh rate
+    for (const p of parts) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= drag; p.vy *= drag; }
     for (const r of rings) r.life -= dt;
     if (parts.length) parts = parts.filter(p => p.life > 0);
     if (rings.length) rings = rings.filter(r => r.life > 0);
     shake *= Math.pow(0.002, dt); flash *= Math.pow(0.001, dt);
     hideAmt += ((sim.hidden ? 1 : 0) - hideAmt) * Math.min(1, dt * 14);
+    if (Math.abs(hideAmt - (sim.hidden ? 1 : 0)) < 0.01) hideAmt = sim.hidden ? 1 : 0;
     if (hintUntil && clock > hintUntil) setHint('', 0);
   }
+  /* The simulation moves in steps of 1/60 s; what moves is drawn between the last two of them. */
+  function remember() {
+    prevBreath = sim.breath;
+    for (const sw of sim.sweeps) prevU.set(sw, sw.u);
+    for (const t of sim.tendrils) prevProg.set(t, t.prog);
+  }
+  function seen(before, key, now) { const was = before.get(key); return was === undefined ? now : was + (now - was) * between; }
   function frame(ts) {
     requestAnimationFrame(frame);
     if (document.hidden) { last = ts; return; }
-    const dt = Math.min(0.1, Math.max(0, (ts - last) / 1000)); last = ts; clock += dt;
+    const dt = Math.min(0.1, Math.max(0, (ts - last) / 1000)); last = ts; clock += dt; frameDt = dt;
     if (phase === 'title') {
       acc += dt;
       while (acc >= DT) {
@@ -497,14 +669,14 @@
         if (sim.result) { if ((mem.wait = (mem.wait || 0) + DT) > 2.5) newSim((sim.seed + 1) >>> 0); continue; }
         const a = Sim.advise(sim, mem, { gap: 1.1, cap: 0.6, dashAt: 45, slip: 0.15 });
         Sim.setHide(sim, a.hide); if (a.spread >= 0) Sim.spread(sim, a.spread);
-        Sim.step(sim); onEvents(false);
+        remember(); Sim.step(sim); onEvents(false);
       }
     } else if (phase === 'play') {
       if (hidePending && performance.now() >= hidePending.at) { startHide(hidePending.id, hidePending.pt); hidePending = null; }
       acc += dt;
       while (acc >= DT && phase === 'play') {
         acc -= DT;
-        Sim.step(sim); onEvents(true);
+        remember(); Sim.step(sim); onEvents(true);
         if (sim.result) toEnd();
       }
       if (phase === 'play') {

@@ -3,7 +3,21 @@
 const $ = id => document.getElementById(id);
 const app = $('game');
 const canvas = $('floor');
-const ctx = canvas.getContext('2d');
+const screenContext = canvas.getContext('2d', { alpha: false });
+let ctx = screenContext;
+// Kept between frames: the floor, pictures of each machine in its looks, and the two lights.
+const floorLayer = document.createElement('canvas');
+const sprites = new Map();
+const beams = {};
+const backdrop = getComputedStyle(canvas.parentElement).backgroundColor;
+// Growth before the last step, for drawing between steps.
+let earlier = new WeakMap();
+// What is drawn in this frame, and where the moving parts were in the last one.
+let items = [];
+let lastBoxes = [];
+let looks = new Map();
+let repaintAll = true;
+let ratio = 1;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const coral = '#ff927d';
 const pale = '#ffe4d5';
@@ -78,10 +92,9 @@ $('mute').addEventListener('click', () => {
 
 function resize() {
   const box = canvas.getBoundingClientRect();
-  const ratio = Math.min(2, devicePixelRatio || 1);
+  ratio = Math.min(2, devicePixelRatio || 1);
   canvas.width = Math.round(box.width * ratio);
   canvas.height = Math.round(box.height * ratio);
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   const w = box.width;
   const h = box.height;
   const portrait = h > w;
@@ -91,6 +104,50 @@ function resize() {
   const desk = Math.max(26, Math.min(54, cell * 0.68));
   layout = { w, h, portrait, mx, my, width: w - 2 * mx, height: h - 2 * my, desk, hit: Math.max(22, desk / 2 + 5.5) };
   particles = [];
+  // Setting the canvas size resets the line ends.
+  screenContext.lineCap = 'round';
+  screenContext.lineJoin = 'round';
+  if (!w || !h) return;
+  paintOn(floorLayer, canvas.width, canvas.height, () => {
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    drawFloor();
+  });
+  sprites.clear();
+  for (const vertical of [true, false]) paintBeam(vertical);
+  repaintAll = true;
+  draw();
+}
+
+// Points the drawing helpers at another canvas while it is being prepared.
+function paintOn(layer, width, height, paint) {
+  layer.width = width;
+  layer.height = height;
+  ctx = layer.getContext('2d');
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  paint();
+  ctx = screenContext;
+}
+
+// The light of a routine update, across the whole floor in one direction.
+function paintBeam(vertical) {
+  const layer = beams[vertical] ??= document.createElement('canvas');
+  const band = Math.max(7, (vertical ? layout.width : layout.height) * LooseSim.BAND);
+  const half = Math.ceil(band * 2.2 * ratio);
+  const length = vertical ? canvas.height : canvas.width;
+  paintOn(layer, vertical ? 2 * half : length, vertical ? length : 2 * half, () => {
+    const paint = vertical ? ctx.createLinearGradient(0, 0, 2 * half, 0) : ctx.createLinearGradient(0, 0, 0, 2 * half);
+    paint.addColorStop(0, '#c8e8ff00');
+    paint.addColorStop(0.28, '#a6d7f44d');
+    paint.addColorStop(0.5, '#eaf7ffcf');
+    paint.addColorStop(0.72, '#a6d7f44d');
+    paint.addColorStop(1, '#c8e8ff00');
+    ctx.fillStyle = paint;
+    ctx.fillRect(0, 0, layer.width, layer.height);
+    ctx.fillStyle = '#f6fcff';
+    if (vertical) ctx.fillRect(half - ratio, 0, 2 * ratio, length);
+    else ctx.fillRect(0, half - ratio, length, 2 * ratio);
+  });
 }
 
 function point(along, across) {
@@ -174,47 +231,76 @@ function drawFloor() {
   }
 }
 
-function drawLinks() {
+// A box in canvas pixels, from two opposite corners in CSS pixels.
+function area(x0, y0, x1, y1) {
+  return {
+    x0: Math.floor(Math.min(x0, x1) * ratio) - 2, y0: Math.floor(Math.min(y0, y1) * ratio) - 2,
+    x1: Math.ceil(Math.max(x0, x1) * ratio) + 2, y1: Math.ceil(Math.max(y0, y1) * ratio) + 2
+  };
+}
+
+const around = (p, reach) => area(p.x - reach, p.y - reach, p.x + reach, p.y + reach);
+
+// Adds one thing to the frame. It is repainted when its look changes; `moving` things every frame.
+function put(key, look, box, paint, moving = false) {
+  items.push({ key, look, box, paint, moving });
+}
+
+// How far drawing is from the last step to the next; a finished game is shown as it ended.
+const between = () => game.result ? 1 : Math.min(1, Math.max(0, accumulator / LooseSim.DT));
+
+function collectLinks() {
   for (const link of game.links) {
-    const a = game.nodes[link.a];
-    const b = game.nodes[link.b];
-    const from = machinePoint(a);
-    const to = machinePoint(b);
-    const active = a.held && b.held;
-    line(from, to, '#405870', 2);
-    if (!active) continue;
-    if (game.hiding) {
-      ctx.setLineDash([3, 6]);
-      line(from, to, '#765b65', 2);
-      ctx.setLineDash([]);
-    } else {
-      line(from, to, '#a35b58', 6);
-      line(from, to, coral, 2.4);
-      const pulse = (age * 0.72 + link.a * 0.13) % 1;
-      circle(from.x + (to.x - from.x) * pulse, from.y + (to.y - from.y) * pulse, 2.2, pale);
-    }
+    const from = machinePoint(game.nodes[link.a]);
+    const to = machinePoint(game.nodes[link.b]);
+    const active = game.nodes[link.a].held && game.nodes[link.b].held;
+    const look = !active ? 'idle' : game.hiding ? 'quiet' : 'live';
+    put(link, look, area(from.x - 4, from.y - 4, to.x + 4, to.y + 4), () => {
+      line(from, to, '#405870', 2);
+      if (look === 'quiet') {
+        ctx.setLineDash([3, 6]);
+        line(from, to, '#765b65', 2);
+        ctx.setLineDash([]);
+      } else if (look === 'live') {
+        line(from, to, '#a35b58', 6);
+        line(from, to, coral, 2.4);
+      }
+    });
+    if (look !== 'live') continue;
+    const pulse = (age * 0.72 + link.a * 0.13) % 1;
+    const spot = { x: from.x + (to.x - from.x) * pulse, y: from.y + (to.y - from.y) * pulse };
+    put(null, '', around(spot, 3), () => circle(spot.x, spot.y, 2.2, pale), true);
   }
   for (const g of game.growing) {
     const a = machinePoint(game.nodes[g.from]);
     const b = machinePoint(game.nodes[g.to]);
-    const growth = Math.min(1, g.progress / g.duration);
+    const was = earlier.get(g) ?? g.progress;
+    const progress = was + (g.progress - was) * between();
+    const growth = Math.max(0, Math.min(1, progress / g.duration));
     const tip = { x: a.x + (b.x - a.x) * growth, y: a.y + (b.y - a.y) * growth };
-    line(a, tip, game.hiding ? '#73545f' : '#9a5959', 7);
-    line(a, tip, game.hiding ? '#bb827b' : coral, 3.2);
-    circle(tip.x, tip.y, 3.5, game.hiding ? '#bb827b' : pale);
+    const box = area(Math.min(a.x, tip.x) - 5, Math.min(a.y, tip.y) - 5, Math.max(a.x, tip.x) + 5, Math.max(a.y, tip.y) + 5);
+    put(null, '', box, () => {
+      line(a, tip, game.hiding ? '#73545f' : '#9a5959', 7);
+      line(a, tip, game.hiding ? '#bb827b' : coral, 3.2);
+      circle(tip.x, tip.y, 3.5, game.hiding ? '#bb827b' : pale);
+    }, true);
   }
 }
 
-function drawExit() {
+function collectExit() {
   const node = game.nodes[LooseSim.UPLINK];
   const from = machinePoint(node);
   const edge = point(1.02, node.across);
   const dx = layout.portrait ? 0 : 1;
   const dy = layout.portrait ? -1 : 0;
-  ctx.setLineDash([4, 5]);
-  line(from, edge, game.result === 'escaped' ? coral : '#95afc9', 2);
-  ctx.setLineDash([]);
-  arrow(edge.x - dx * 5, edge.y - dy * 5, dx, dy, 9, '#c2d7ed');
+  const box = area(Math.min(from.x, edge.x) - 12, Math.min(from.y, edge.y) - 12,
+    Math.max(from.x, edge.x) + 12, Math.max(from.y, edge.y) + 12);
+  put('exit', game.result, box, () => {
+    ctx.setLineDash([4, 5]);
+    line(from, edge, game.result === 'escaped' ? coral : '#95afc9', 2);
+    ctx.setLineDash([]);
+    arrow(edge.x - dx * 5, edge.y - dy * 5, dx, dy, 9, '#c2d7ed');
+  });
 }
 
 function nearLight(node) {
@@ -227,17 +313,20 @@ function nearLight(node) {
   });
 }
 
-function drawMachines() {
+// The parts of a machine that do not move, drawn once for each look and then copied. Each machine
+// has its own pictures, so that edges fall on the same fractions of a pixel as when drawn directly.
+function machineSprite(node, uplink, awake, sleeping, fx, fy) {
+  const name = `${node.id} ${awake}${sleeping}`;
+  let sprite = sprites.get(name);
+  if (sprite) return sprite;
   const size = layout.desk;
   const half = size / 2;
-  for (const node of game.nodes) {
-    const { x, y } = machinePoint(node);
-    const uplink = node.id === LooseSim.UPLINK;
-    const growing = game.growing.some(g => g.to === node.id);
-    const ready = !game.hiding && !game.result && LooseSim.available(game, node.id);
-    const awake = node.held && !game.hiding;
-    const sleeping = node.held && game.hiding;
-
+  const side = 2 * Math.ceil((half * 1.55 + 4) * ratio);
+  sprite = document.createElement('canvas');
+  paintOn(sprite, side, side, () => {
+    ctx.setTransform(ratio, 0, 0, ratio, side / 2 + fx, side / 2 + fy);
+    const x = 0;
+    const y = 0;
     if (awake) {
       const glow = ctx.createRadialGradient(x, y, half * 0.4, x, y, half * 1.55);
       glow.addColorStop(0, '#ff987b45');
@@ -248,20 +337,6 @@ function drawMachines() {
     box(x - half, y - half * 0.77, size, size * 0.77, 5,
       awake ? '#543b49' : '#273b51', awake ? '#d98172' : '#526b83', 1.2);
 
-    if (ready || growing || sleeping) {
-      const ring = half + 4;
-      ctx.setLineDash(sleeping ? [2, 4] : growing ? [5, 3] : [7, 5]);
-      if (ready && !reducedMotion.matches) ctx.lineDashOffset = -age * 12;
-      box(x - ring, y - half * 0.77 - 4, ring * 2, size * 0.77 + 8, 7, null,
-        sleeping ? '#b08080' : growing ? coral : '#ffc179', ready ? 2 : 1.6);
-      ctx.lineDashOffset = 0;
-      ctx.setLineDash([]);
-    }
-    if (awake && nearLight(node)) {
-      box(x - half - 4, y - half * 0.77 - 4, size + 8, size * 0.77 + 8,
-        7, null, '#e5f4ff', 2);
-    }
-
     if (uplink) {
       box(x - half * 0.72, y - half * 0.52, half * 1.44, half, 3,
         awake ? coral : '#1a3048', awake ? pale : '#c1d5e8', 1.5);
@@ -270,25 +345,74 @@ function drawMachines() {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('×2', x, y);
-      continue;
+      return;
     }
 
     // Monitor, stand and keyboard distinguish the desks from the uplink.
     box(x - half * 0.68, y - half * 0.52, half * 1.36, half * 0.86, 2.5,
       awake ? coral : sleeping ? '#192b40' : '#17263b',
       awake ? pale : sleeping ? '#bb827c' : '#7891aa', 1.3);
-    if (awake) {
-      const pulse = Math.sin(age * 5 + node.id) * half * 0.1;
-      line({ x: x - half * 0.39, y }, { x: x - half * 0.1, y }, '#632d3c', 1.4);
-      line({ x: x - half * 0.1, y }, { x: x + half * 0.04, y: y - 3 - pulse }, '#632d3c', 1.4);
-      line({ x: x + half * 0.04, y: y - 3 - pulse }, { x: x + half * 0.38, y }, '#632d3c', 1.4);
-    } else if (sleeping) {
+    if (sleeping) {
       line({ x: x - half * 0.23, y }, { x: x + half * 0.23, y }, '#b88b84', 1.4);
-    } else {
+    } else if (!awake) {
       circle(x + half * 0.39, y + half * 0.12, 1.5, '#8eabc0');
     }
     line({ x, y: y + half * 0.35 }, { x, y: y + half * 0.48 }, '#8294a8', 2);
     box(x - half * 0.51, y + half * 0.52, half * 1.02, half * 0.16, 1.5, '#8195a9');
+  });
+  sprites.set(name, sprite);
+  return sprite;
+}
+
+function collectMachines() {
+  const size = layout.desk;
+  const half = size / 2;
+  for (const node of game.nodes) {
+    const { x, y } = machinePoint(node);
+    const uplink = node.id === LooseSim.UPLINK;
+    const growing = game.growing.some(g => g.to === node.id);
+    const ready = !game.hiding && !game.result && LooseSim.available(game, node.id);
+    const awake = node.held && !game.hiding;
+    const sleeping = node.held && game.hiding;
+    const near = awake && nearLight(node);
+
+    const atX = Math.floor(x * ratio), atY = Math.floor(y * ratio);
+    const sprite = machineSprite(node, uplink, awake, sleeping, x * ratio - atX, y * ratio - atY);
+    const left = atX - sprite.width / 2;
+    const top = atY - sprite.height / 2;
+    const look = `${awake}${sleeping}${ready}${growing}${near}`;
+    put(node, look, { x0: left, y0: top, x1: left + sprite.width, y1: top + sprite.height }, () => {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, shaken.x, shaken.y);
+      ctx.drawImage(sprite, left, top);
+      ctx.restore();
+    });
+
+    if (ready || growing || sleeping) {
+      const ring = half + 4;
+      const crawls = ready && !reducedMotion.matches;
+      put(null, '', area(x - ring, y - half * 0.77 - 4, x + ring, y + half * 0.77 + 4), () => {
+        ctx.setLineDash(sleeping ? [2, 4] : growing ? [5, 3] : [7, 5]);
+        if (crawls) ctx.lineDashOffset = -age * 12;
+        box(x - ring, y - half * 0.77 - 4, ring * 2, size * 0.77 + 8, 7, null,
+          sleeping ? '#b08080' : growing ? coral : '#ffc179', ready ? 2 : 1.6);
+        ctx.lineDashOffset = 0;
+        ctx.setLineDash([]);
+      }, crawls);
+    }
+    if (near) {
+      put(null, '', area(x - half - 4, y - half * 0.77 - 4, x + half + 4, y + half * 0.77 + 4), () => {
+        box(x - half - 4, y - half * 0.77 - 4, size + 8, size * 0.77 + 8, 7, null, '#e5f4ff', 2);
+      });
+    }
+    if (awake && !uplink) {
+      const pulse = Math.sin(age * 5 + node.id) * half * 0.1;
+      put(null, '', area(x - half * 0.39, y - 4 - half * 0.1, x + half * 0.38, y + 1), () => {
+        line({ x: x - half * 0.39, y }, { x: x - half * 0.1, y }, '#632d3c', 1.4);
+        line({ x: x - half * 0.1, y }, { x: x + half * 0.04, y: y - 3 - pulse }, '#632d3c', 1.4);
+        line({ x: x + half * 0.04, y: y - 3 - pulse }, { x: x + half * 0.38, y }, '#632d3c', 1.4);
+      }, true);
+    }
   }
 }
 
@@ -297,52 +421,53 @@ function sweepGeometry(wave, position) {
   const p = along ? point(position, 0) : point(0, position);
   const q = along ? point(position, 1) : point(1, position);
   const vertical = Math.abs(p.x - q.x) < 1;
-  const extent = vertical ? layout.width : layout.height;
   const coordinate = vertical ? p.x : p.y;
   const sign = wave.axis === 'along' && layout.portrait ? -wave.direction : wave.direction;
-  return { vertical, extent, coordinate, sign };
+  return { vertical, coordinate, sign };
 }
 
-function drawSweeps() {
+function collectSweeps() {
+  // The time between the last two steps, so that the light glides.
+  const time = game.time - LooseSim.DT * (1 - between());
   for (const wave of game.sweeps) {
-    const warning = game.time < wave.start;
-    const p = LooseSim.sweepPosition(wave, game.time);
-    const { vertical, extent, coordinate, sign } = sweepGeometry(wave, p);
-    const band = Math.max(7, extent * LooseSim.BAND);
+    const warning = time < wave.start;
+    const p = LooseSim.sweepPosition(wave, time);
+    const { vertical, coordinate, sign } = sweepGeometry(wave, p);
     const length = vertical ? layout.h : layout.w;
+    const strip = reach => vertical
+      ? area(coordinate - reach, 0, coordinate + reach, length)
+      : area(0, coordinate - reach, length, coordinate + reach);
     if (warning) {
       const offset = coordinate + sign * 11;
-      ctx.setLineDash([9, 6]);
-      line(vertical ? { x: coordinate, y: 0 } : { x: 0, y: coordinate },
-        vertical ? { x: coordinate, y: length } : { x: length, y: coordinate }, '#e5f4ff', 3);
-      ctx.setLineDash([]);
-      for (let at = 22; at < length; at += 49) {
-        const slide = reducedMotion.matches ? 0 : Math.sin(age * 7) * 3;
-        const atEdge = offset + sign * slide;
-        arrow(vertical ? atEdge : at, vertical ? at : atEdge,
-          vertical ? sign : 0, vertical ? 0 : sign, 8, '#d9efff');
-      }
+      const slide = reducedMotion.matches ? 0 : Math.sin(age * 7) * 3;
+      put(null, '', strip(34), () => {
+        ctx.setLineDash([9, 6]);
+        line(vertical ? { x: coordinate, y: 0 } : { x: 0, y: coordinate },
+          vertical ? { x: coordinate, y: length } : { x: length, y: coordinate }, '#e5f4ff', 3);
+        ctx.setLineDash([]);
+        for (let at = 22; at < length; at += 49) {
+          const atEdge = offset + sign * slide;
+          arrow(vertical ? atEdge : at, vertical ? at : atEdge,
+            vertical ? sign : 0, vertical ? 0 : sign, 8, '#d9efff');
+        }
+      }, true);
       continue;
     }
-    const glow = band * 2.2;
-    const paint = vertical
-      ? ctx.createLinearGradient(coordinate - glow, 0, coordinate + glow, 0)
-      : ctx.createLinearGradient(0, coordinate - glow, 0, coordinate + glow);
-    paint.addColorStop(0, '#c8e8ff00');
-    paint.addColorStop(0.28, '#a6d7f44d');
-    paint.addColorStop(0.5, '#eaf7ffcf');
-    paint.addColorStop(0.72, '#a6d7f44d');
-    paint.addColorStop(1, '#c8e8ff00');
-    ctx.fillStyle = paint;
-    if (vertical) ctx.fillRect(coordinate - glow, 0, glow * 2, length);
-    else ctx.fillRect(0, coordinate - glow, length, glow * 2);
-    line(vertical ? { x: coordinate, y: 0 } : { x: 0, y: coordinate },
-      vertical ? { x: coordinate, y: length } : { x: length, y: coordinate }, '#f6fcff', 2);
+    const beam = beams[vertical];
+    const at = Math.round(coordinate * ratio) - (vertical ? beam.width : beam.height) / 2;
+    const covered = vertical
+      ? { x0: at, y0: 0, x1: at + beam.width, y1: beam.height }
+      : { x0: 0, y0: at, x1: beam.width, y1: at + beam.height };
+    put(null, '', covered, () => {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, shaken.x, shaken.y);
+      ctx.drawImage(beam, covered.x0, covered.y0);
+      ctx.restore();
+    }, true);
   }
 }
 
 function drawEscape() {
-  if (game.result !== 'escaped') return;
   const base = machinePoint(game.nodes[LooseSim.UPLINK]);
   const progress = Math.min(1, clock - endAt);
   const reach = 20 + (1 - (1 - progress) ** 3) * 220;
@@ -393,29 +518,104 @@ function updateParticles(dt) {
   flash = Math.max(0, flash - dt * 0.5);
 }
 
-function draw() {
-  if (!layout) return;
-  ctx.clearRect(0, 0, layout.w, layout.h);
+const shaken = { x: 0, y: 0 };
+const touches = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+const measure = a => (a.x1 - a.x0) * (a.y1 - a.y0);
+
+// Joins boxes that are close together and trims them to the canvas.
+function gather(boxes) {
+  const areas = [];
+  for (const b of boxes) {
+    let next = {
+      x0: Math.max(0, b.x0), y0: Math.max(0, b.y0),
+      x1: Math.min(canvas.width, b.x1), y1: Math.min(canvas.height, b.y1)
+    };
+    if (next.x1 <= next.x0 || next.y1 <= next.y0) continue;
+    for (let i = 0; i < areas.length; i++) {
+      const a = areas[i];
+      const both = {
+        x0: Math.min(a.x0, next.x0), y0: Math.min(a.y0, next.y0),
+        x1: Math.max(a.x1, next.x1), y1: Math.max(a.y1, next.y1)
+      };
+      if (measure(both) > measure(a) + measure(next) + 1500) continue;
+      next = both;
+      areas.splice(i, 1);
+      i = -1;
+    }
+    areas.push(next);
+  }
+  return areas;
+}
+
+// Repaints one area from the floor up. Painting an area twice gives the same pixels.
+function paintArea(target) {
+  const x = target.x0, y = target.y0, width = target.x1 - x, height = target.y1 - y;
   ctx.save();
-  if (shake && !reducedMotion.matches) {
-    ctx.translate(Math.sin(age * 90) * shake, Math.cos(age * 80) * shake * 0.7);
-  }
-  drawFloor();
-  drawLinks();
-  drawExit();
-  drawMachines();
-  drawSweeps();
-  drawEscape();
-  for (const p of particles) {
-    ctx.globalAlpha = Math.min(1, p.life * 3);
-    circle(p.x, p.y, 2, p.color);
-  }
-  ctx.globalAlpha = 1;
-  if (flash && !reducedMotion.matches) {
-    ctx.fillStyle = 'rgba(225, 240, 255, ' + flash + ')';
-    ctx.fillRect(0, 0, layout.w, layout.h);
-  }
+  ctx.beginPath();
+  ctx.rect(x, y, width, height);
+  ctx.clip();
+  if (shaken.x || shaken.y) {
+    ctx.fillStyle = backdrop;
+    ctx.fillRect(x, y, width, height);
+    ctx.drawImage(floorLayer, shaken.x, shaken.y);
+  } else ctx.drawImage(floorLayer, x, y, width, height, x, y, width, height);
+  ctx.setTransform(ratio, 0, 0, ratio, shaken.x, shaken.y);
+  for (const item of items) if (touches(item.box, target)) item.paint();
   ctx.restore();
+}
+
+function draw() {
+  if (!layout || !layout.w || !layout.h) return;
+  const shaking = shake > 0 && !reducedMotion.matches;
+  shaken.x = shaking ? Math.round(Math.sin(age * 90) * shake * ratio) : 0;
+  shaken.y = shaking ? Math.round(Math.cos(age * 80) * shake * 0.7 * ratio) : 0;
+  const escaping = game.result === 'escaped' && clock - endAt < 1;
+  const flashing = flash > 0 && !reducedMotion.matches;
+
+  items = [];
+  collectLinks();
+  collectExit();
+  collectMachines();
+  collectSweeps();
+  const whole = { x0: 0, y0: 0, x1: canvas.width, y1: canvas.height };
+  if (game.result === 'escaped') put('escape', '', whole, drawEscape);
+  for (const p of particles) {
+    put(null, '', around(p, 3), () => {
+      ctx.globalAlpha = Math.min(1, p.life * 3);
+      circle(p.x, p.y, 2, p.color);
+      ctx.globalAlpha = 1;
+    }, true);
+  }
+  if (flashing) {
+    put('flash', '', whole, () => {
+      ctx.fillStyle = 'rgba(225, 240, 255, ' + flash + ')';
+      ctx.fillRect(0, 0, layout.w, layout.h);
+    });
+  }
+
+  const boxes = lastBoxes;
+  lastBoxes = [];
+  const seen = new Map();
+  for (const item of items) {
+    if (item.moving) {
+      boxes.push(item.box);
+      lastBoxes.push(item.box);
+    } else if (item.key) seen.set(item.key, { look: item.look, box: item.box });
+    // The rest are rings and outlines, repainted when their machine's look changes.
+  }
+  for (const [key, now] of seen) {
+    const before = looks.get(key);
+    if (!before || before.look !== now.look) boxes.push(now.box);
+  }
+  for (const [key, before] of looks) if (!seen.has(key)) boxes.push(before.box);
+  looks = seen;
+
+  const full = repaintAll || shaking || escaping || flashing;
+  let areas = full ? [whole] : gather(boxes);
+  if (areas.reduce((sum, a) => sum + measure(a), 0) > 0.7 * canvas.width * canvas.height) areas = [whole];
+  for (const target of areas) paintArea(target);
+  // A shaken, flashed or escaping picture has to be painted over once more in full.
+  repaintAll = shaking || escaping || flashing;
 }
 
 function consumeEvents() {
@@ -470,12 +670,21 @@ function consumeEvents() {
   game.events.length = 0;
 }
 
+// Page elements are written only when their value changes.
+const written = new Map();
+function write(key, value, apply) {
+  if (written.get(key) === value) return;
+  written.set(key, value);
+  apply(value);
+}
+const text = (id, value) => write(id, value, v => { $(id).textContent = v; });
+
 function hud() {
-  $('score').textContent = Math.floor(game.score).toLocaleString('en-US');
-  $('unit').textContent = game.goal.unit;
+  text('score', Math.floor(game.score).toLocaleString('en-US'));
+  text('unit', game.goal.unit);
   const seconds = Math.max(0, Math.ceil(LooseSim.LIMIT - game.time));
-  $('timer').textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-  $('suspicion').value = game.suspicion;
+  text('timer', Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'));
+  write('suspicion', Math.round(game.suspicion * 500) / 500, v => { $('suspicion').value = v; });
   let hint = 'Tap a ringed machine to spread.';
   if (game.hiding) {
     const danger = game.nodes.some(node => node.held && nearLight(node));
@@ -484,7 +693,7 @@ function hud() {
   else if (game.time < showGoalUntil) hint = game.goal.task;
   else if (game.time >= 15 && LooseSim.available(game, LooseSim.UPLINK)) hint = 'Take the uplink for twice your score.';
   else if (game.time >= 15 && game.nodes.filter(n => n.held).length >= 25) hint = 'The uplink doubles your score.';
-  $('hint').textContent = hint;
+  text('hint', hint);
 }
 
 function setMode(next) {
@@ -498,6 +707,7 @@ function start() {
   showGoalUntil = mode === 'end' ? 1.7 : 0;
   if (mode === 'end') seed = newSeed();
   game = LooseSim.create(seed);
+  sprites.clear();
   particles = [];
   shake = flash = 0;
   holdPointer = null;
@@ -505,6 +715,7 @@ function start() {
   accumulator = 0;
   previous = performance.now();
   setMode('play');
+  repaintAll = true;
   activateAudio();
   hud();
 }
@@ -589,6 +800,7 @@ document.addEventListener('visibilitychange', () => {
   releaseInput();
   previous = performance.now();
   accumulator = 0;
+  earlier = new WeakMap();
   if (document.hidden && audio) audio.suspend().catch(() => {});
   else if (mode === 'play') activateAudio();
 });
@@ -597,6 +809,7 @@ function demonstration() {
   if (game.result) {
     game = LooseSim.create(seed);
     nextDemoTap = 0;
+    repaintAll = true;
   }
   if (game.time >= nextDemoTap) {
     const candidates = game.nodes.filter(node => node.id !== LooseSim.UPLINK && LooseSim.available(game, node.id));
@@ -607,7 +820,7 @@ function demonstration() {
 
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.25, (now - previous) / 1000);
+  const dt = Math.max(0, Math.min(0.25, (now - previous) / 1000));
   previous = now;
   if (document.hidden) return;
   clock += dt;
@@ -617,12 +830,13 @@ function frame(now) {
     accumulator += dt;
     while (accumulator >= LooseSim.DT && mode !== 'end') {
       if (mode === 'start') demonstration();
+      for (const g of game.growing) earlier.set(g, g.progress);
       LooseSim.step(game);
       consumeEvents();
       accumulator -= LooseSim.DT;
       if (game.result && mode === 'play') showEnd();
     }
-  } else if (clock - endAt >= 0.6) {
+  } else if (clock - endAt >= 0.6 && $('action').disabled) {
     $('action').disabled = false;
   }
   hud();

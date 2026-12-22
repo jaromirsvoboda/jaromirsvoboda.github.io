@@ -2,14 +2,26 @@
   'use strict';
   const F = window.Factory, $ = id => document.getElementById(id);
   const game = $('game'), canvas = document.querySelector('canvas');
-  const g = canvas.getContext('2d', { alpha: false });
-  const floor = document.createElement('canvas'), base = floor.getContext('2d');
+  const g = canvas.getContext('2d');
+  const floor = document.createElement('canvas'), base = floor.getContext('2d', { alpha: false });
+  const lamp = document.createElement('canvas'), light = lamp.getContext('2d');
+  const overlay = document.createElement('canvas'), foreground = overlay.getContext('2d');
+  for (const layer of [floor, lamp, overlay]) {
+    layer.className = 'paint-layer';
+    layer.setAttribute('aria-hidden', 'true');
+  }
+  lamp.classList.add('lamp');
+  canvas.before(floor);
+  canvas.after(lamp, overlay);
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const tau = Math.PI * 2, gold = '#ffcc41', mint = '#85ffe1', red = '#ff7042';
   let s, phase, seconds = 0, phaseTime = 0, accumulator = 0, last;
   let w, h, top, bottom, left, right, portrait, sx, sy, unit, pixel;
   let muted = false, audio, press, best = null, shake = 0, flash = 0;
-  let effects = [], rotation = new WeakMap();
+  let effects = [], rotation = new WeakMap(), previous = new WeakMap();
+  let previousLight, sprites, night, pool, cones, bulb, shaken = false;
+  let lightBounds, overlayDirty = false;
+  let hudTick = -1;
 
   function box(c, x, y, width, height, radius, fill, stroke, weight = 1) {
     c.beginPath();
@@ -64,24 +76,30 @@
   }
 
   function resize() {
-    w = canvas.clientWidth;
-    h = canvas.clientHeight;
-    pixel = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = floor.width = Math.round(w * pixel);
-    canvas.height = floor.height = Math.round(h * pixel);
-    g.setTransform(pixel, 0, 0, pixel, 0, 0);
-    base.setTransform(pixel, 0, 0, pixel, 0, 0);
+    const width = canvas.clientWidth, height = canvas.clientHeight, ratio = Math.min(2, window.devicePixelRatio || 1);
+    if (!width || !height || (w === width && h === height && pixel === ratio)) return;
+    w = width; h = height; pixel = ratio;
+    lightBounds = null;
+    overlayDirty = false;
+    for (const [layer, context] of [[floor, base], [canvas, g], [lamp, light], [overlay, foreground]]) {
+      layer.width = Math.round(w * pixel);
+      layer.height = Math.round(h * pixel);
+      context.setTransform(pixel, 0, 0, pixel, 0, 0);
+    }
     const sound = $('sound').getBoundingClientRect();
     const margins = getComputedStyle($('controls'));
     top = sound.bottom + 9;
     bottom = h - parseFloat(margins.bottom) - (h <= 500 ? 47 : 57);
     left = parseFloat(margins.left) - 10;
     right = w - parseFloat(margins.right) + 10;
+    const turned = portrait !== (bottom - top > right - left);
     portrait = bottom - top > right - left;
+    if (turned) rotation = new WeakMap();
     sx = (portrait ? bottom - top : right - left) / 1000;
     sy = (portrait ? right - left : bottom - top) / 600;
     unit = Math.min(sx, sy);
     paintFloor();
+    buildSprites();
   }
 
   function stripes(c, x, y, width, height, color) {
@@ -178,11 +196,24 @@
     }
   }
 
-  function machine(m, i) {
-    const p = project(m), broken = !m.hp;
-    g.save();
-    g.translate(p.x, p.y);
-    g.scale(unit, unit);
+  // Sprite coordinates use the original drawing units. Rebuild at every DPR change.
+  function sprite(x, y, width, height, paint, density = unit * pixel) {
+    const image = document.createElement('canvas');
+    image.width = Math.max(1, Math.ceil(width * density));
+    image.height = Math.max(1, Math.ceil(height * density));
+    const c = image.getContext('2d');
+    c.setTransform(image.width / width, 0, 0, image.height / height,
+      -x * image.width / width, -y * image.height / height);
+    paint(c);
+    return { image, x, y, width, height };
+  }
+
+  function stamp(c, art) {
+    c.drawImage(art.image, art.x, art.y, art.width, art.height);
+  }
+
+  function machineBody(g, hp) {
+    const broken = !hp;
     box(g, -49, -42, 98, 96, 12, '#100f0dbb');
     box(g, -47, -47, 94, 94, 10, '#252523', '#110f0d', 3);
     const steel = gradient(g, -45, 86, '#a39986', '#665f55', '#484740');
@@ -193,8 +224,8 @@
       bolt(g, x, 31, 3);
       box(g, x - 4, -23, 8, 40, 2, '#201f1d');
       for (let j = 0; j < 5; j++) {
-        const on = m.hp > j * 20;
-        box(g, x - 2, 10 - j * 7, 4, 5, 1, on ? (m.hp > 35 ? mint : red) : '#423c34');
+        const on = hp > j * 20;
+        box(g, x - 2, 10 - j * 7, 4, 5, 1, on ? (hp > 35 ? mint : red) : '#423c34');
       }
     }
     g.save();
@@ -202,37 +233,55 @@
     dot(g, 0, 0, 34, '#242220');
     dot(g, 0, 0, 31, '#827b6a');
     dot(g, 0, 0, 29, '#181c1c');
-    if (!broken) {
-      glow(g, 0, 0, 31, '#3dc1ab9f');
-      g.rotate(seconds * (1.45 + 0.14 * i) + i);
-      for (let k = 0; k < 8; k++) {
-        g.rotate(tau / 8);
-        g.beginPath();
-        g.moveTo(-2, -8);
-        g.quadraticCurveTo(-14, -18, -4, -26);
-        g.lineTo(9, -23);
-        g.lineTo(3, -9);
-        g.fillStyle = '#746f60';
-        g.fill();
-        line(g, -4, -26, 9, -23, '#bcb19b', 1.8);
-      }
-      dot(g, 0, 0, 10, '#252724');
-      dot(g, 0, 0, 6, '#7ce4cc');
-      dot(g, 0, 0, 3, '#253430');
-    } else {
-      for (const dir of [-1, 1]) line(g, -15, -15 * dir, 15, 15 * dir, red, 7);
-      for (let k = 0; k < 6; k++) {
-        const t = (seconds * 0.6 + k / 6) % 1;
-        dot(g, Math.sin(k + t * 5) * 10, -t * 74, 5 + t * 13, `rgba(155,146,133,${0.38 * (1 - t)})`);
-      }
-    }
+    if (!broken) glow(g, 0, 0, 31, '#3dc1ab9f');
+    else for (const dir of [-1, 1]) line(g, -15, -15 * dir, 15, 15 * dir, red, 7);
     g.restore();
     box(g, -28, 34, 56, 10, 2, '#191713');
     stripes(g, -26, 35, 52, 8, broken ? '#634637' : '#e5ac38');
+  }
+
+  function rotor(g) {
+    for (let k = 0; k < 8; k++) {
+      g.rotate(tau / 8);
+      g.beginPath();
+      g.moveTo(-2, -8);
+      g.quadraticCurveTo(-14, -18, -4, -26);
+      g.lineTo(9, -23);
+      g.lineTo(3, -9);
+      g.fillStyle = '#746f60';
+      g.fill();
+      line(g, -4, -26, 9, -23, '#bcb19b', 1.8);
+  }
+  dot(g, 0, 0, 10, '#252724');
+  dot(g, 0, 0, 6, '#7ce4cc');
+  dot(g, 0, 0, 3, '#253430');
+  }
+
+  function machine(m, i) {
+    const p = project(m), broken = !m.hp;
+    const level = Math.ceil(m.hp / 20), key = level * 2 + Number(m.hp > 35);
+    if (!sprites.machines[key]) {
+      // The casing and LEDs only change at these discrete health thresholds.
+      sprites.machines[key] = sprite(-52, -52, 104, 109, c => machineBody(c, m.hp));
+    }
+    g.save();
+    g.translate(p.x, p.y);
+    g.scale(unit, unit);
+    stamp(g, sprites.machines[key]);
+    if (!broken) {
+      g.translate(0, -4);
+      g.rotate(seconds * (1.45 + 0.14 * i) + i);
+      stamp(g, sprites.rotor);
+    } else {
+      for (let k = 0; k < 6; k++) {
+        const t = (seconds * 0.6 + k / 6) % 1;
+        dot(g, Math.sin(k + t * 5) * 10, -4 - t * 74, 5 + t * 13, `rgba(155,146,133,${0.38 * (1 - t)})`);
+      }
+    }
     g.restore();
   }
 
-  function cargo(x, y, size) {
+  function cargo(g, x, y, size) {
     g.save();
     g.translate(x, y);
     g.scale(size, size);
@@ -244,20 +293,7 @@
     g.restore();
   }
 
-  function robot(r, elapsed) {
-    const p = project(r);
-    let dx = r.dx, dy = r.dy;
-    const dest = r.state === 'back' ? r.back : r.target;
-    if (dest) { dx = dest.x - r.x; dy = dest.y - r.y; }
-    const heading = Math.atan2(dy, dx) + (portrait ? Math.PI / 2 : 0);
-    let angle = rotation.get(r) ?? heading;
-    angle += Math.atan2(Math.sin(heading - angle), Math.cos(heading - angle)) * Math.min(1, elapsed * 18);
-    rotation.set(r, angle);
-    g.save();
-    g.translate(p.x, p.y);
-    g.scale(unit * 1.08, unit * 1.08);
-    dot(g, 0, 5, 25, '#0a0805a0');
-    g.rotate(angle);
+  function robotBody(g, loaded) {
     const beam = g.createLinearGradient(19, 0, 68, 0);
     beam.addColorStop(0, '#a4ffef55');
     beam.addColorStop(1, '#a4ffef00');
@@ -273,70 +309,154 @@
     box(g, -21, -17, 43, 34, 6, '#d9d3bb', '#fff4d1', 1.8);
     box(g, -18, -14, 27, 28, 3, '#595952', '#837f74', 1.5);
     for (let y = -9; y <= 9; y += 6) line(g, -14, y, 2, y, '#302d28', 2);
-    if (r.cargo) cargo(-6, 0, 1.03);
+    if (loaded) cargo(g, -6, 0, 1.03);
     box(g, 8, -15, 14, 30, 5, '#192627', '#0d1414', 1.5);
     for (const y of [-6, 6]) {
       glow(g, 16, y, 10, '#46ffef99');
       box(g, 14, y - 3, 5, 6, 2, '#acffef');
     }
     for (const y of [-11, 11]) dot(g, -20, y, 2, '#ff6f39');
+  }
+
+  function position(r, alpha) {
+    const old = previous.get(r);
+    if (!old || Math.hypot(r.x - old.x, r.y - old.y) > r.speed / F.HZ + 0.01) return r;
+    return { x: old.x + (r.x - old.x) * alpha, y: old.y + (r.y - old.y) * alpha };
+  }
+
+  function robot(r, elapsed, alpha) {
+    const p = project(position(r, alpha));
+    let dx = r.dx, dy = r.dy;
+    const dest = r.state === 'back' ? r.back : r.target;
+    if (dest) { dx = dest.x - r.x; dy = dest.y - r.y; }
+    const heading = Math.atan2(dy, dx) + (portrait ? Math.PI / 2 : 0);
+    let angle = rotation.get(r) ?? heading;
+    angle += Math.atan2(Math.sin(heading - angle), Math.cos(heading - angle)) * Math.min(1, elapsed * 18);
+    rotation.set(r, angle);
+    g.save();
+    g.translate(p.x, p.y);
+    g.scale(unit * 1.08, unit * 1.08);
+    dot(g, 0, 5, 25, '#0a0805a0');
+    g.rotate(angle);
+    stamp(g, sprites.robots[Number(r.cargo)]);
     g.restore();
   }
 
-  function spotlight() {
-    // Use the same elliptical projection as the simulation on wide screens.
-    const ax = (portrait ? sy : sx) / unit, ay = (portrait ? sx : sy) / unit;
-    const p = project(s.light), radius = F.LIGHT * unit;
-    p.x /= ax;
-    p.y /= ay;
-    g.save();
-    g.beginPath();
-    g.rect(0, top, w, bottom - top);
-    g.clip();
-    g.scale(ax, ay);
-    const night = g.createRadialGradient(p.x, p.y, radius * 0.62, p.x, p.y, radius * 1.33);
-    night.addColorStop(0, '#0f0b0700');
-    night.addColorStop(0.52, '#0f0b074a');
-    night.addColorStop(1, '#0e0b0980');
-    g.fillStyle = night;
-    g.fillRect(0, top / ay, w / ax, (bottom - top) / ay);
-    const ox = w * 0.28 / ax, oy = (top - 8) / ay;
-    const length = Math.hypot(p.x - ox, p.y - oy);
-    g.translate(ox, oy);
-    g.rotate(Math.atan2(p.y - oy, p.x - ox) - Math.PI / 2);
-    g.globalCompositeOperation = 'screen';
+  function buildSprites() {
+    sprites = {
+      machines: [],
+      rotor: sprite(-29, -29, 58, 58, rotor),
+      robots: [false, true].map(loaded => sprite(-26, -27, 96, 54, c => robotBody(c, loaded), unit * pixel * 1.08)),
+      damage: sprite(-84, -84, 168, 168, c => glow(c, 0, 0, 84, '#ff601c85')),
+      reveal: sprite(-62, -62, 124, 124, c => glow(c, 0, 0, 62, '#ff441bb5'))
+    };
+    const radius = F.LIGHT;
+    night = sprite(-radius * 1.33, -radius * 1.33, radius * 2.66, radius * 2.66, c => {
+      const grad = c.createRadialGradient(0, 0, radius * 0.62, 0, 0, radius * 1.33);
+      grad.addColorStop(0, '#0f0b0700');
+      grad.addColorStop(0.52, '#0f0b074a');
+      grad.addColorStop(1, '#0e0b0980');
+      c.fillStyle = grad;
+      c.fillRect(-radius * 1.33, -radius * 1.33, radius * 2.66, radius * 2.66);
+    });
+    pool = sprite(-radius * 1.42, -radius * 1.42, radius * 2.84, radius * 2.84, c => {
+      const grad = c.createRadialGradient(0, 0, 0, 0, 0, radius * 1.42);
+      grad.addColorStop(0, '#ffc84056');
+      grad.addColorStop(0.49, '#ffbb3263');
+      grad.addColorStop(0.67, '#ffbc276f');
+      grad.addColorStop(0.72, '#ffb1194b');
+      grad.addColorStop(1, '#ffb61100');
+      dot(c, 0, 0, radius * 1.42, grad);
+    });
+    bulb = sprite(-70, -68, 140, 140, c => {
+      glow(c, 0, 2, 68, '#ffcc3eae');
+      c.globalCompositeOperation = 'screen';
+      box(c, -16, 0, 32, 19, 5, '#fff0a1');
+    });
+    // The light cone is stretched along its axis. Only the gradient's endpoint
+    // depends on its length, so cache a small set of those variations.
+    cones = [];
+  }
+
+  function cone(fraction) {
+    const key = Math.max(1, Math.round(fraction * 32));
+    if (cones[key]) return cones[key];
+    const image = document.createElement('canvas');
+    image.width = Math.max(64, Math.ceil(2.2 * F.LIGHT * unit * pixel));
+    image.height = 192;
+    const c = image.getContext('2d'), r = F.LIGHT;
+    c.setTransform(image.width / (2.2 * r), 0, 0, image.height, image.width / 2, 0);
+    c.globalCompositeOperation = 'screen';
+    const grad = c.createLinearGradient(0, 0, 0, 32 / key);
+    grad.addColorStop(0, '#ffc23012');
+    grad.addColorStop(0.58, '#ffb32108');
+    grad.addColorStop(1, '#ffb32100');
+    c.fillStyle = grad;
     for (let i = 0; i < 10; i++) {
       const t = 0.69 + i * 0.042;
-      const grad = g.createLinearGradient(0, 0, 0, length + radius * 0.5);
-      grad.addColorStop(0, '#ffc23012');
-      grad.addColorStop(0.58, '#ffb32108');
-      grad.addColorStop(1, '#ffb32100');
-      g.fillStyle = grad;
-      g.beginPath();
-      g.moveTo(-14 * unit, 0);
-      g.lineTo(-radius * t, length);
-      g.lineTo(radius * t, length);
-      g.lineTo(14 * unit, 0);
-      g.fill();
+      c.beginPath();
+      c.moveTo(-14, 0); c.lineTo(-r * t, 1); c.lineTo(r * t, 1); c.lineTo(14, 0);
+      c.fill();
     }
-    for (let i = 0; i < 60; i++) {
-      const t = (i * 0.174 + seconds * 0.048) % 1;
-      const x = Math.sin(i * 19.7 + seconds * 0.2) * t * radius * 0.84;
-      dot(g, x, t * length, (i % 3 + 1) * 0.47 * unit, '#ffe296a8');
-    }
-    const pool = g.createRadialGradient(0, length, 0, 0, length, radius * 1.42);
-    pool.addColorStop(0, '#ffc84056');
-    pool.addColorStop(0.49, '#ffbb3263');
-    pool.addColorStop(0.67, '#ffbc276f');
-    pool.addColorStop(0.72, '#ffb1194b');
-    pool.addColorStop(1, '#ffb61100');
-    dot(g, 0, length, radius * 1.42, pool);
-    glow(g, 0, 2, 68 * unit, '#ffcc3eae');
-    box(g, -16 * unit, 0, 32 * unit, 19 * unit, 5, '#fff0a1');
-    g.restore();
+    cones[key] = image;
+    return image;
   }
 
-  function damage(m, i) {
+  function spotlight(alpha, shakeX, shakeY) {
+    // Pointer input is applied immediately. The autonomous demo light follows
+    // the same interpolation as its robots.
+    const aim = phase === 'start' && previousLight ? {
+      x: previousLight.x + (s.light.x - previousLight.x) * alpha,
+      y: previousLight.y + (s.light.y - previousLight.y) * alpha
+    } : s.light;
+    const p = project(aim), ax = portrait ? sy : sx, ay = portrait ? sx : sy;
+    const rx = F.LIGHT * 1.33 * ax, ry = F.LIGHT * 1.33 * ay;
+    const l = p.x - rx, r = p.x + rx, t = p.y - ry, b = p.y + ry;
+    g.save();
+    g.beginPath(); g.rect(0, top, w, bottom - top); g.clip();
+    g.fillStyle = '#0e0b0980';
+    // Fill outside the cached radial hole, with no overlapping dark rectangles.
+    g.fillRect(0, top, w, Math.max(0, t - top));
+    g.fillRect(0, Math.min(bottom, b), w, Math.max(0, bottom - b));
+    g.fillRect(0, t, Math.max(0, l), 2 * ry);
+    g.fillRect(Math.min(w, r), t, Math.max(0, w - r), 2 * ry);
+    g.translate(p.x, p.y); g.scale(ax, ay);
+    stamp(g, night);
+    g.restore();
+
+    light.save();
+    light.beginPath(); light.rect(0, top, w, bottom - top); light.clip();
+    light.scale(ax, ay);
+    const ox = w * 0.28 / ax, oy = (top - 8) / ay;
+    const dx = p.x / ax - ox, dy = p.y / ay - oy, length = Math.hypot(dx, dy);
+    const padX = F.LIGHT * 1.42 * ax + 3, padY = F.LIGHT * 1.42 * ay + 3;
+    lightBounds = {
+      x: Math.min(ox * ax, p.x) - padX + shakeX,
+      y: Math.min(oy * ay, p.y) - padY + shakeY,
+      width: Math.abs(dx * ax) + 2 * padX,
+      height: Math.abs(dy * ay) + 2 * padY
+    };
+    light.translate(ox, oy);
+    light.rotate(Math.atan2(dy, dx) - Math.PI / 2);
+    light.globalCompositeOperation = 'screen';
+    if (length > 0) light.drawImage(cone(length / (length + F.LIGHT * 0.5)),
+      -1.1 * F.LIGHT, 0, 2.2 * F.LIGHT, length);
+    light.fillStyle = '#ffe296a8';
+    light.beginPath();
+    for (let i = 0; i < 60; i++) {
+      const t = (i * 0.174 + seconds * 0.048) % 1;
+      const x = Math.sin(i * 19.7 + seconds * 0.2) * t * F.LIGHT * 0.84;
+      const y = t * length, r = (i % 3 + 1) * 0.47;
+      light.moveTo(x + r, y); light.arc(x, y, r, 0, tau);
+    }
+    light.fill();
+    light.translate(0, length); stamp(light, pool); light.translate(0, -length);
+    stamp(light, bulb);
+    light.restore();
+  }
+
+  function damage(m, i, alpha) {
+    const g = foreground;
     if (!m.hp || m.hp === 100 && !m.sparks) return;
     const p = project(m);
     g.save();
@@ -349,10 +469,10 @@
     g.stroke();
     g.strokeStyle = m.sparks ? '#ff723a' : '#dd9149';
     g.beginPath();
-    g.arc(0, 0, 55, -tau / 4, tau * (m.hp / 100 - 0.25));
+    g.arc(0, 0, 55, -tau / 4, tau * (((previous.get(m)?.hp ?? m.hp) * (1 - alpha) + m.hp * alpha) / 100 - 0.25));
     g.stroke();
     if (m.sparks) {
-      glow(g, 0, 0, 84, '#ff601c85');
+      stamp(g, sprites.damage);
       for (let k = 0; k < 23; k++) {
         const f = (seconds * 2.4 + k * 0.309) % 1;
         const a = i + k * 2.4 + Math.floor(seconds * 2.4 + k * 0.309);
@@ -364,16 +484,17 @@
     g.restore();
   }
 
-  function reveal() {
+  function reveal(alpha) {
+    const g = foreground;
     g.fillStyle = '#ffdb8624';
     g.fillRect(0, top, w, bottom - top);
     for (const r of s.robots) {
       if (!r.bad) continue;
-      const p = project(r);
+      const p = project(position(r, alpha));
       g.save();
       g.translate(p.x, p.y);
       g.scale(unit, unit);
-      glow(g, 0, 0, 62, '#ff441bb5');
+      stamp(g, sprites.reveal);
       g.strokeStyle = '#ff532a';
       g.lineWidth = 5;
       g.beginPath();
@@ -430,6 +551,7 @@
   }
 
   function drawEffect(e) {
+    const g = foreground;
     const p = project(e), t = e.age, good = e.type === 'caught';
     const color = good || e.type === 'sale' ? mint : red;
     const size = Math.max(unit, 0.82);
@@ -450,7 +572,7 @@
         g.save();
         g.translate(Math.min(1, t * 4) * 24, 12 - Math.sin(Math.min(1, t * 4) * Math.PI) * 22);
         g.rotate(Math.min(1, t * 4) * 2.5);
-        cargo(0, 0, 0.96);
+        cargo(g, 0, 0, 0.96);
         g.restore();
       }
       g.globalAlpha = Math.max(0, 1 - t * 1.7);
@@ -463,7 +585,7 @@
     if (e.dock && t < 0.48) {
       const dock = project(e.dock), f = t / 0.48;
       const travel = f * f * (3 - 2 * f);
-      cargo((dock.x - p.x) * travel / size, (dock.y - p.y) * travel / size - Math.sin(Math.PI * f) * 24,
+      cargo(g, (dock.x - p.x) * travel / size, (dock.y - p.y) * travel / size - Math.sin(Math.PI * f) * 24,
         (1 - f * f) * unit / size);
     }
     if (e.value) {
@@ -484,27 +606,39 @@
   }
 
   function draw(dt) {
-    g.save();
-    if (shake > 0 && !motion.matches) {
-      g.translate(Math.sin(seconds * 122) * shake, Math.cos(seconds * 97) * shake);
+    const alpha = s.result ? 1 : accumulator;
+    const moving = shake > 0 && !motion.matches;
+    const dx = moving ? Math.sin(seconds * 122) * shake : 0;
+    const dy = moving ? Math.cos(seconds * 97) * shake : 0;
+    if (moving || shaken) floor.style.transform = moving ? `translate(${dx}px, ${dy}px)` : '';
+    shaken = moving;
+    g.clearRect(0, 0, w, h);
+    if (lightBounds) {
+      light.clearRect(lightBounds.x, lightBounds.y, lightBounds.width, lightBounds.height);
+      lightBounds = null;
     }
-    g.drawImage(floor, 0, 0, w, h);
+    if (overlayDirty) foreground.clearRect(0, 0, w, h);
+    overlayDirty = Boolean(s.result || effects.length || flash > 0 || s.machines.some(m => m.hp > 0 && (m.hp < 100 || m.sparks)));
+    for (const context of [g, light, foreground]) {
+      context.save();
+      if (moving) context.translate(dx, dy);
+    }
     s.machines.forEach(machine);
-    for (const r of s.robots) robot(r, dt);
-    if (s.result) reveal();
+    for (const r of s.robots) robot(r, dt, alpha);
+    if (s.result) reveal(alpha);
     else {
-      spotlight();
-      s.machines.forEach(damage);
+      spotlight(alpha, dx, dy);
+      s.machines.forEach((m, i) => damage(m, i, alpha));
     }
     effects = effects.filter(e => (e.age += dt) < 2);
     for (const e of effects) drawEffect(e);
     if (flash > 0 && !motion.matches) {
-      g.fillStyle = `rgba(255,230,168,${flash})`;
-      g.fillRect(0, 0, w, h);
+      foreground.fillStyle = `rgba(255,230,168,${flash})`;
+      foreground.fillRect(0, 0, w, h);
     }
     shake = Math.max(0, shake - dt * 30);
     flash = Math.max(0, flash - dt);
-    g.restore();
+    for (const context of [g, light, foreground]) context.restore();
   }
 
   function money(n) {
@@ -523,21 +657,29 @@
 
   function hud() {
     const time = s.tick / F.HZ, left = Math.ceil(F.DURATION - time);
-    $('cash').textContent = money(s.score);
-    $('time').textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
-    Array.from($('fuses').children).forEach((el, i) => el.classList.toggle('blown', i < s.broken));
-    $('fuses').setAttribute('aria-label', s.broken + ' of 3 machines broken');
+    const cash = $('cash'), score = money(s.score);
+    if (cash.textContent !== score) cash.textContent = score;
+    const clock = $('time'), label = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    if (clock.textContent !== label) clock.textContent = label;
+    const fuses = $('fuses'), fuseLabel = s.broken + ' of 3 machines broken';
+    if (fuses.getAttribute('aria-label') !== fuseLabel) {
+      Array.from(fuses.children).forEach((el, i) => el.classList.toggle('blown', i < s.broken));
+      fuses.setAttribute('aria-label', fuseLabel);
+    }
     const order = $('order');
-    order.hidden = time < 9;
-    order.disabled = s.tick < s.nextOrder;
-    order.style.setProperty('--fill', Math.min(100, 100 * (1 - (s.nextOrder - s.tick) / (F.HZ * F.COOLDOWN))) + '%');
+    if (order.hidden !== (time < 9)) order.hidden = time < 9;
+    if (order.disabled !== (s.tick < s.nextOrder)) order.disabled = s.tick < s.nextOrder;
+    const fill = Math.min(100, 100 * (1 - (s.nextOrder - s.tick) / (F.HZ * F.COOLDOWN))) + '%';
+    if (order.style.getPropertyValue('--fill') !== fill) order.style.setProperty('--fill', fill);
     const hint = $('hint');
-    if (time < 4) hint.textContent = s.caught ? 'Each delivery earns $8.' : 'Zap the robot by the sparks.';
-    else if (time < 9) hint.textContent = 'Move the light to stop the damage.';
-    else if (time < 15) hint.textContent = 'New robots can be saboteurs.';
-    else if (time < 19) hint.textContent = 'Three broken machines end the shift.';
-    else hint.textContent = '';
-    hint.hidden = !hint.textContent;
+    let message = '';
+    if (time < 4) message = s.caught ? 'Each delivery earns $8.' : 'Zap the robot by the sparks.';
+    else if (time < 9) message = 'Move the light to stop the damage.';
+    else if (time < 15) message = 'New robots can be saboteurs.';
+    else if (time < 19) message = 'Three broken machines end the shift.';
+    if (hint.textContent !== message) hint.textContent = message;
+    if (hint.hidden !== !message) hint.hidden = !message;
+    hudTick = s.tick;
   }
 
   function start() {
@@ -546,6 +688,9 @@
     s = F.create(Math.floor(Math.random() * 4294967296));
     effects = [];
     rotation = new WeakMap();
+    previous = new WeakMap();
+    previousLight = null;
+    last = performance.now();
     accumulator = flash = shake = 0;
     setPhase('play');
     hud();
@@ -587,10 +732,14 @@
     Object.assign(s.robots[1], { x: 352, y: 300, col: 2, row: 1 });
     Object.assign(s.robots[0], { x: 710, y: 300, col: 3 });
     F.aim(s, 393, 300);
+    previous = new WeakMap();
+    previousLight = null;
+    rotation = new WeakMap();
   }
 
   function frame(now) {
-    const dt = last === undefined || document.hidden ? 0 : Math.min(0.25, Math.max(0, (now - last) / 1000));
+    if (document.hidden) { requestAnimationFrame(frame); return; }
+    const dt = last === undefined ? 0 : Math.min(0.25, Math.max(0, (now - last) / 1000));
     last = now;
     seconds += dt;
     phaseTime += dt;
@@ -598,8 +747,19 @@
       accumulator += dt * F.HZ;
       while (accumulator >= 1) {
         accumulator--;
+        if (phase === 'start' && s.tick >= 10 * F.HZ) demo();
+        for (const m of s.machines) {
+          let old = previous.get(m);
+          if (!old) previous.set(m, old = {});
+          old.hp = m.hp;
+        }
+        for (const r of s.robots) {
+          let p = previous.get(r);
+          if (!p) previous.set(r, p = {});
+          p.x = r.x; p.y = r.y;
+        }
         if (phase === 'start') {
-          if (s.tick >= 10 * F.HZ) demo();
+          previousLight = { ...s.light };
           const lead = s.robots[1];
           F.aim(s, lead.x + lead.dx * 26, lead.y + lead.dy * 26);
         }
@@ -607,7 +767,7 @@
         emit();
         if (s.result) { finish(); break; }
       }
-      if (phase !== 'start') hud();
+      if (phase !== 'start' && hudTick !== s.tick) hud();
     } else if (phase === 'reveal' && phaseTime >= 1.5) setPhase('end');
     draw(dt);
     requestAnimationFrame(frame);
