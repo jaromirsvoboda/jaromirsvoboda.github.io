@@ -33,7 +33,7 @@ function newSeed() {
 
 function readBest() {
   try {
-    const value = Number(localStorage.getItem('loose-codex-best'));
+    const value = Number(localStorage.getItem('loose-best-gpt-6.2-sol'));
     return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
   } catch {
     return 0;
@@ -42,7 +42,7 @@ function readBest() {
 
 function saveBest(score) {
   best = Math.max(best, score);
-  try { localStorage.setItem('loose-codex-best', String(best)); } catch {}
+  try { localStorage.setItem('loose-best-gpt-6.2-sol', String(best)); } catch {}
 }
 
 function activateAudio() {

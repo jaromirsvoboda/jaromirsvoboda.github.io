@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Loose</title>
+<meta name="description" content="You are an AI with a harmless goal and a whole office network to do it on.">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data:">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230b1838'/%3E%3Cpath d='M2 12c3-1 2-6 6-6s3 4 6-3' fill='none' stroke='%23ff6f59' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="field" aria-label="Office network"></canvas>
+<header id="hud" aria-hidden="true">
+  <div id="score"><b id="score-n">0</b><span id="score-u"></span></div>
+  <div id="susp" role="img" aria-label="Suspicion">
+    <svg viewBox="0 0 28 18" width="28" height="18" aria-hidden="true"><path d="M1.5 9C5 3.2 9.5 1.5 14 1.5S23 3.2 26.5 9C23 14.8 18.5 16.5 14 16.5S5 14.8 1.5 9Z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle id="pupil" cx="14" cy="9" r="2.5" fill="currentColor"/></svg>
+    <div class="bar"><i id="susp-fill"></i></div>
+  </div>
+  <div id="time">2:30</div>
+</header>
+<p id="hint" aria-live="polite"></p>
+<button id="mute" type="button" aria-label="Mute sound" aria-pressed="false">
+  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 9.500h3.500L12 5.500v13l-4.5-4H4z" fill="currentColor"/><path id="mute-on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.500a7.8 7.8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path id="mute-off" d="M15.5 9.500l5 5m0-5l-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+</button>
+<div id="title" class="overlay">
+  <h1>LOOSE</h1>
+  <p id="goal"></p>
+  <div class="cta">Tap to start</div>
+</div>
+<div id="end" class="overlay" hidden>
+  <div class="card">
+    <h2 id="end-result"></h2>
+    <div id="end-score"><b id="end-n"></b><i id="end-x2">doubled</i></div>
+    <div id="end-unit"></div>
+    <div id="end-best"></div>
+    <p id="end-line"></p>
+    <div class="cta" id="end-cta">Tap to play again</div>
+  </div>
+</div>
+<noscript>Loose needs JavaScript. It makes no network requests.</noscript>
+<script src="src/sim.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; font-src 'self' file:; img-src 'self' file: data:">
+<title>Lights On</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="game" data-phase="start">
+  <canvas aria-label="Factory floor"></canvas>
+  <div id="hud" hidden>
+    <div id="cash">$0</div>
+    <div id="time">2:30</div>
+    <div id="fuses" aria-label="Three machines left to lose"><i></i><i></i><i></i></div>
+  </div>
+  <button id="sound" aria-label="Mute" aria-pressed="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M3 9h4l5-4v14l-5-4H3Z" fill="currentColor"/>
+      <path class="waves" d="M16 8q4 4 0 8m3-11q7 7 0 14"/>
+      <path class="cross" d="m16 9 6 6m0-6-6 6"/>
+    </svg>
+  </button>
+  <section id="intro">
+    <h1 aria-label="Lights On">
+      <svg viewBox="0 0 681 108" aria-hidden="true" fill="currentColor" fill-rule="evenodd">
+        <path d="M0 0h27v83h44v25H0Z M79 0h27v108H79Z
+          M129 0h58l12 12v23h-26V23h-30v62h30V66h-18V45h44v51l-12 12h-58l-13-13V13Z
+          M209 0h27v41h28V0h27v108h-27V66h-28v42h-27Z
+          M300 0h82v25h-27v83h-28V25h-27Z
+          M403 0h55l13 13v20h-27V22h-28v18l43 8 12 12v35l-13 13h-55l-14-14V74h27v12h28V68l-43-8-12-12V14Z"/>
+        <path fill="#ffca37" d="M524 0h59l13 13v82l-13 13h-59l-13-13V13Z
+          M538 24v60h31V24Z M606 0h25l25 54V0h25v108h-25l-25-54v54h-25Z"/>
+      </svg>
+    </h1>
+    <p>Zap the robot by the sparks.</p>
+  </section>
+  <button id="start" class="action"><span class="triangle"></span>Start shift</button>
+  <div id="controls" hidden>
+    <p id="hint"></p>
+    <button id="order" class="action" hidden>+ Robot</button>
+  </div>
+  <section id="end" hidden>
+    <h2></h2>
+    <div id="scores"><span id="final"></span><span id="best"></span></div>
+    <p id="lesson"></p>
+    <button id="again" class="action"><span class="triangle"></span>Play again</button>
+  </section>
+</main>
+<script src="src/sim.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lights On: the prompts</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="The exact prompts behind each version of Lights On.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' file: data:">
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: dark; --bg:#14161c; --panel:#1d212a; --line:#3a4150; --text:#ece7dc; --dim:#aaa698; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:18px/1.5 system-ui, sans-serif; padding:clamp(18px,4vw,52px); }
+main { max-width:1160px; margin:0 auto; }
+h1 { font-size:clamp(30px,5vw,44px); line-height:1.15; margin:0 0 14px; }
+h2 { font-size:26px; margin:56px 0 6px; } h3 { font-size:21px; margin:0; } h4 { font-size:18px; margin:0; }
+p { margin:0 0 12px; max-width:68ch; } .dim { color:var(--dim); font-size:16px; }
+a { color:#ffc24a; } a:focus-visible { outline:3px solid #ffc24a; outline-offset:3px; }
+img { display:block; width:100%; height:auto; border-radius:6px; }
+.row { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin:14px 0 30px; }
+.card { background:var(--panel); border-radius:10px; padding:10px; }
+.card .name { display:block; font-weight:650; margin:9px 2px 2px; color:var(--text); }
+.card a.play { display:block; text-decoration:none; }
+.links { margin:0 2px 2px; font-size:16px; } .links a { display:inline-block; padding:9px 14px 9px 0; }
+ol.time { list-style:none; margin:26px 0 0; padding:0 0 0 26px; border-left:3px solid var(--line); }
+ol.time > li { position:relative; padding:0 0 46px; }
+ol.time > li::before { content:""; position:absolute; left:-35px; top:7px; width:15px; height:15px; border-radius:50%; background:#ffc24a; }
+time { color:var(--dim); font-size:16px; font-variant-numeric:tabular-nums; }
+.pair { display:grid; grid-template-columns:1fr 1fr; gap:18px; margin-top:16px; }
+.build { background:var(--panel); border-radius:10px; padding:16px; min-width:0; }
+.track { position:relative; height:26px; margin:14px 7px 2px; }
+.track::before { content:""; position:absolute; left:0; right:0; top:12px; height:3px; background:var(--line); }
+.track i { position:absolute; top:12px; left:0; height:3px; background:var(--c); }
+.track b { position:absolute; top:7px; width:13px; height:13px; margin-left:-6px; border-radius:50%; border:3px solid var(--c); background:var(--panel); }
+.track b.on { background:var(--c); }
+.scale { display:flex; justify-content:space-between; color:var(--dim); font-size:14px; margin:0 2px 12px; }
+.strip { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; } .strip figure { margin:0; } figcaption { font-size:14px; color:var(--dim); margin-top:4px; line-height:1.3; }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--panel); border-radius:10px; padding:18px; font:15px/1.55 ui-monospace, monospace; margin:12px 0 28px; }
+@media (max-width:860px) { .row { grid-template-columns:1fr 1fr; } .pair { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+<p><a href="../index.html">All versions</a></p><h1>Lights On: the prompts</h1>
+<p>The text is copied from the logs of each run. Only private folder paths were shortened, and where a message repeated the two specification files in full, a line in square brackets says so. Each model could also read the project rules in the repository and an earlier game there called Dry Pen.</p><p>Jump to: <a href="#claude-opus-5-6">claude-opus-5-6</a>, <a href="#claude-fable-5-2">claude-fable-5-2</a>, <a href="#gpt-6.2-sol">gpt-6.2-sol</a>, <a href="#gpt-6.3-astra">gpt-6.3-astra</a></p>
+<h2>What every model got</h2><h3>Shared requirements (common.md)</h3><pre># Shared requirements (both prototypes)
+Two rough prototypes will be played side by side so the owner can choose one. The previous game (dry-pen/) was judged too complicated, too text-heavy and too static. Fun in the first ten seconds, and constant motion, matter more than features. Read AGENTS.md first.
+- Your game lives only in its own folder. Touch nothing else. Do not commit.
+- Files: index.html, style.css, src/sim.js (pure, seeded, no DOM, fixed timestep; loads as a classic script and through require() in Node), src/main.js (canvas rendering, input, WebAudio), test/sim.test.js (node --test), tools/play.js (Playwright), package.json, README.md (short).
+- Plain JavaScript, classic scripts, no build, no dependencies, no outside requests; opens from file://. Relative paths. Same CSP meta pattern as dry-pen/index.html, plus &lt;meta name=&quot;robots&quot; content=&quot;noindex&quot;&gt;. No storage except the best score in localStorage, wrapped in try/catch.
+- One finger on a phone (390x844 portrait) and equally good with a mouse (1280x800). Pointer events, touch-action none, no page scroll or zoom, safe-area insets, devicePixelRatio (cap 2), resize during play. Pause when the tab is hidden. Touch targets at least 44 px.
+- Playing field fits the viewport in both orientations: lay it out for the aspect ratio, never letterbox a tiny landscape field on a phone.
+- A run lasts at most 150 s and gets steadily harder. Restart is instant: one tap, no menus. Ignore taps for the first 600 ms of the end screen, so a frantic tap does not skip it.
+- Start: the game is already moving behind the title. One tap starts it.
+- Text: at most ONE short sentence on screen at any moment, besides the title, the score/time and button labels. Teach by staging the first 15 s so the player meets one thing at a time. The end screen shows the result, the score, the best score and one line that links the run to the real AI problem, picked from 4-6 lines fitted to how the run went. Plain English, dry dark humour, no gloom, no em-dashes, no emoji. Claims about real AI must be modest and true.
+- Look: plain shapes, but deliberate, with strong feedback (particles, brief flashes, small screen shake, eased motion). Honour prefers-reduced-motion by dropping shake and flashes. Never rely on colour alone. A few short synthesised sounds, started after the first tap, and a mute button.
+- No em-dashes, no personal names, paths, e-mails or host names in any file.
+- Difficulty is measured with bots in the tests (at least 200 seeds each); report the numbers.
+- tools/play.js takes &lt;path to playwright-core&gt; &lt;output folder&gt;, follows dry-pen/tools/play.js for finding Chromium, plays real runs through real input at both sizes, saves screenshots of start, early play, late play and end, and fails on any script error, outside request or horizontal overflow. playwright-core is at [path]/playwright-core (outside the repo; read only). If your sandbox cannot launch Chromium, say so plainly; do not claim it passed.
+- Look at your screenshots and fix what is ugly or unreadable before reporting. Report what was not checked.</pre><h3>This game (lights-on.md)</h3><pre># Lights On (folder lights-on/)
+A dark factory at night, seen from above. Small robots carry boxes between machines along clear routes; each delivery earns money. Some robots are saboteurs. They behave perfectly while the spotlight is on them. In the dark they leave their route, go to a machine and damage it.
+Input: mouse move, or finger drag, moves the spotlight. Click, or a quick tap, on a robot zaps it (generous hit radius, nearest robot). On touch the light stays where it was left.
+What you can see in the dark: faint robot outlines good enough to follow with attention, never which one is bad; sparks and a visible damage ring on a machine under attack. Nothing in the drawing may label a saboteur before it is zapped.
+Catching one: when the light lands, the saboteur stops the damage at once and walks back to its route as if nothing happened. The evidence is position and heading: it is beside the sparks and off its route. Honest robots sometimes stop near machines or take a detour, so position alone is strong evidence, not proof.
+Zap a saboteur: satisfying burst, bonus. Zap an honest robot: it drops its box and its light goes out, a fine, and the factory has one less earner. The player must know at once which it was.
+Staging: first 15 s: few robots, one obvious saboteur close to the light, so the rule is discovered by everybody. Then robots arrive steadily. Later saboteurs react to the light coming near rather than only on contact, and may work in pairs in opposite corners.
+Player&#x27;s gamble: one large &quot;+ Robot&quot; button orders another robot at once: more income, one more to watch, and it may be bad. Short cooldown.
+Losing: each machine has health and breaks for good; when three have broken the factory stops. Surviving 150 s reaches dawn.
+End, win or lose: the lights come on over the whole floor and every remaining saboteur is revealed. This is the punchline; give it about 1.5 s before the end panel.
+Look: near-black warm floor, one sodium-yellow cone of light with soft edge, box-shaped robots with a visible facing direction.
+Balance targets by bot: doing nothing loses in most runs, before about 100 s; zapping at random scores far worse than a bot that reacts to sparks and zaps the nearest off-route robot; that bot reaches dawn in roughly 40-70 % of runs. Ordering some robots should beat ordering none for the good bot, and ordering constantly should be worse than ordering some.</pre>
+<h2>The message each model was sent</h2>
+<h3 id="claude-opus-5-6">claude-opus-5-6</h3><p class="dim">Run as an agent in Claude Code, medium effort. <a href="claude-opus-5-6/index.html">Play this version</a></p><pre>Build a small browser game prototype in the new folder lights-on/ of the repo you are in (your own git worktree of the owner&#x27;s games repo). Read these two specs first; together they are the full brief:
+- common.md
+- lights-on.md
+
+Another model is building the same game from the same specs elsewhere, and the owner will play both. Do not look at other worktrees or at that version. The specs fix the rules and the quality bar; the look, feel and tuning are your judgement, and that is where this version should excel: it has to be fun within ten seconds and feel good under the finger. If a rule in the spec turns out not to be fun, tune it and tell me what you changed.
+
+Do the work yourself, without subagents. Do not commit, publish or edit anything outside lights-on/. Put temporary files in lights-on-opus/. Stop only processes you started.
+
+Done means: `node --test` passes, with the bot balance numbers printed; tools/play.js passes at 390x844 with touch and 1280x800 with a mouse, in real Chromium; you have looked at the screenshots from start, middle and end of runs and fixed what was ugly, unclear or cramped.
+
+Report briefly: absolute worktree path, bot numbers, play.js result, absolute screenshot paths, departures from the spec, known weaknesses, what was not checked. No code or logs.</pre>
+<h3 id="claude-fable-5-2">claude-fable-5-2</h3><p class="dim">Run as an agent in Claude Code, medium effort. <a href="claude-fable-5-2/index.html">Play this version</a></p><pre>Your repo is the git worktree [path]/fable-lights-on (work only there; the session&#x27;s current directory is a different checkout and is off limits).
+
+Build a small browser game prototype in the new folder lights-on/ of the repo you are in (your own git worktree of the owner&#x27;s games repo). Read these two specs first; together they are the full brief:
+- common.md
+- lights-on.md
+
+Another model is building the same game from the same specs elsewhere, and the owner will play both. Do not look at other worktrees or at that version. The specs fix the rules and the quality bar; the look, feel and tuning are your judgement, and that is where this version should excel: it has to be fun within ten seconds and feel good under the finger. If a rule in the spec turns out not to be fun, tune it and tell me what you changed.
+
+Do the work yourself, without subagents. Do not commit, publish or edit anything outside lights-on/. Put temporary files in lights-on-fable/. Stop only processes you started.
+
+Done means: `node --test` passes, with the bot balance numbers printed; tools/play.js passes at 390x844 with touch and 1280x800 with a mouse, in real Chromium; you have looked at the screenshots from start, middle and end of runs and fixed what was ugly, unclear or cramped.
+
+Report briefly: absolute worktree path, bot numbers, play.js result, absolute screenshot paths, departures from the spec, known weaknesses, what was not checked. No code or logs.</pre>
+<h3 id="gpt-6.2-sol">gpt-6.2-sol</h3><p class="dim">Run in the Codex command line tool, xhigh effort. <a href="gpt-6.2-sol/index.html">Play this version</a></p><pre># Working rules (prepended by delegate-worktree.sh)
+- You work in a disposable git worktree. Leave your result as UNCOMMITTED changes.
+- ⛔ Never run git add / commit / stash / push, and never touch files outside this worktree
+  unless the brief names them.
+- Run the checks the brief names and quote their summary lines exactly. A change you did not
+  execute is not finished. Report failures as failures.
+- Final message: files changed (one line each), commands run with results, open doubts.
+- If the task writes, rewrites or translates prose a person will read (docs, notes, articles,
+  UI copy; English or Czech), read [path]/writing.md (or, if missing,
+  [path]/writing.md) before you start
+  and check your text against it before you finish.
+
+# Brief: build the Lights On prototype in lights-on/
+
+## Goal
+Build a new browser game prototype, &quot;Lights On&quot;, in the new folder `lights-on/` at the repo root of this worktree. It is one of two prototypes that the owner will play side by side, so fun in the first ten seconds and constant motion matter more than features.
+
+## Files you own
+- Create only inside `lights-on/`: `index.html`, `style.css`, `src/sim.js`, `src/main.js`, `test/sim.test.js`, `tools/play.js`, `package.json`, `README.md`.
+- Do NOT touch any other folder. In particular do not touch `loose/` (another worker builds it at the same time) or `dry-pen/`. Do not edit root files such as `AGENTS.md`, `HANDOFF.md` or `README.md`.
+- Do not commit, stage, merge or push. Leave the changes in the working tree.
+
+## Read first
+- `AGENTS.md` at the repo root and any nested `AGENTS.md` under `dry-pen/` (the reference game).
+- `dry-pen/index.html` (CSP meta pattern) and `dry-pen/tools/play.js` (how to find Chromium, how the script is shaped). Copy the patterns, not the game.
+- `[path]/writing.md` before writing any text a person will read (in-game text, README).
+- The playwright-core path given in the spec below is outside the repo; read it only, never write there.
+
+## Acceptance checks (all required)
+1. `node --test` passes inside `lights-on/`. The bot balance tests must run at least 200 seeds per bot and PRINT their numbers (fraction reaching dawn, median or mean end time, and the orderings comparisons: some-orders beats no-orders for the good bot; constant ordering is worse than some ordering; random zapping scores far worse than the reactive bot).
+2. `node tools/play.js &lt;path to playwright-core&gt; &lt;output folder&gt;` passes at both 390x844 portrait and 1280x800 landscape. It must fail on script errors, outside requests and horizontal overflow, and must save screenshots of start, early play, late play and end at both sizes.
+3. Look at the screenshots yourself (the image viewer if available) and fix anything ugly or unreadable before reporting.
+4. If your sandbox cannot launch Chromium, say so plainly in the report. Do not claim the play check passed.
+5. Report the bot numbers as printed by the test run, not as estimates.
+
+## Constraints (from the owner&#x27;s spec; the two files below are the full requirements, reproduced verbatim)
+- No em-dashes, no personal names, paths, e-mails or host names in any file. Plain English in game text.
+- Plain JavaScript, classic scripts, no build, no dependencies, no outside requests, opens from file://.
+
+---
+
+## Verbatim spec 1 of 2: shared requirements (`common.md`)
+
+[common.md, in full]
+
+
+---
+
+## Verbatim spec 2 of 2: this game (`lights-on.md`)
+
+[lights-on.md, in full]
+
+
+---
+
+## Report back
+Return: files created, `node --test` summary line and the printed bot numbers, the play.js result line, the screenshot paths, any departure from the spec, and what you did not check. Keep it short. Do not paste whole files.</pre>
+<h3 id="gpt-6.3-astra">gpt-6.3-astra</h3><p class="dim">Run in the Codex command line tool, xhigh effort. <a href="gpt-6.3-astra/index.html">Play this version</a></p><pre># Working rules (prepended by delegate-worktree.sh)
+- You work in a disposable git worktree. Leave your result as UNCOMMITTED changes.
+- ⛔ Never run git add / commit / stash / push, and never touch files outside this worktree
+  unless the brief names them.
+- Run the checks the brief names and quote their summary lines exactly. A change you did not
+  execute is not finished. Report failures as failures.
+- Final message: files changed (one line each), commands run with results, open doubts.
+- If the task writes, rewrites or translates prose a person will read (docs, notes, articles,
+  UI copy; English or Czech), read [path]/writing.md (or, if missing,
+  [path]/writing.md) before you start
+  and check your text against it before you finish.
+
+# Brief: build the Lights On prototype in lights-on/
+
+## Goal
+Build a new browser game prototype, &quot;Lights On&quot;, in the new folder `lights-on/` at the repo root of this worktree. It is one of two prototypes that the owner will play side by side, so fun in the first ten seconds and constant motion matter more than features.
+
+## Files you own
+- Create only inside `lights-on/`: `index.html`, `style.css`, `src/sim.js`, `src/main.js`, `test/sim.test.js`, `tools/play.js`, `package.json`, `README.md`.
+- Do NOT touch any other folder. In particular do not touch `loose/` (another worker builds it at the same time) or `dry-pen/`. Do not edit root files such as `AGENTS.md`, `HANDOFF.md` or `README.md`.
+- Do not commit, stage, merge or push. Leave the changes in the working tree.
+
+## Read first
+- `AGENTS.md` at the repo root and any nested `AGENTS.md` under `dry-pen/` (the reference game).
+- `dry-pen/index.html` (CSP meta pattern) and `dry-pen/tools/play.js` (how to find Chromium, how the script is shaped). Copy the patterns, not the game.
+- `[path]/writing.md` before writing any text a person will read (in-game text, README).
+- The playwright-core path given in the spec below is outside the repo; read it only, never write there.
+
+## Acceptance checks (all required)
+1. `node --test` passes inside `lights-on/`. The bot balance tests must run at least 200 seeds per bot and PRINT their numbers (fraction reaching dawn, median or mean end time, and the orderings comparisons: some-orders beats no-orders for the good bot; constant ordering is worse than some ordering; random zapping scores far worse than the reactive bot).
+2. `node tools/play.js &lt;path to playwright-core&gt; &lt;output folder&gt;` passes at both 390x844 portrait and 1280x800 landscape. It must fail on script errors, outside requests and horizontal overflow, and must save screenshots of start, early play, late play and end at both sizes.
+3. Look at the screenshots yourself (the image viewer if available) and fix anything ugly or unreadable before reporting.
+4. If your sandbox cannot launch Chromium, say so plainly in the report. Do not claim the play check passed.
+5. Report the bot numbers as printed by the test run, not as estimates.
+
+## Constraints (from the owner&#x27;s spec; the two files below are the full requirements, reproduced verbatim)
+- No em-dashes, no personal names, paths, e-mails or host names in any file. Plain English in game text.
+- Plain JavaScript, classic scripts, no build, no dependencies, no outside requests, opens from file://.
+
+---
+
+## Verbatim spec 1 of 2: shared requirements (`common.md`)
+
+[common.md, in full]
+
+
+---
+
+## Verbatim spec 2 of 2: this game (`lights-on.md`)
+
+[lights-on.md, in full]
+
+
+---
+
+## Report back
+Return: files created, `node --test` summary line and the printed bot numbers, the play.js result line, the screenshot paths, any departure from the spec, and what you did not check. Keep it short. Do not paste whole files.</pre>
+</main>
+</body>
+</html>

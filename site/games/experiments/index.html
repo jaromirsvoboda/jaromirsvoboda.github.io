@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One prompt, four models</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="Two small games about AI risk, each built by four AI models from the same specification.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' file: data:">
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: dark; --bg:#14161c; --panel:#1d212a; --line:#3a4150; --text:#ece7dc; --dim:#aaa698; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:18px/1.5 system-ui, sans-serif; padding:clamp(18px,4vw,52px); }
+main { max-width:1160px; margin:0 auto; }
+h1 { font-size:clamp(30px,5vw,44px); line-height:1.15; margin:0 0 14px; }
+h2 { font-size:26px; margin:56px 0 6px; } h3 { font-size:21px; margin:0; } h4 { font-size:18px; margin:0; }
+p { margin:0 0 12px; max-width:68ch; } .dim { color:var(--dim); font-size:16px; }
+a { color:#ffc24a; } a:focus-visible { outline:3px solid #ffc24a; outline-offset:3px; }
+img { display:block; width:100%; height:auto; border-radius:6px; }
+.row { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin:14px 0 30px; }
+.card { background:var(--panel); border-radius:10px; padding:10px; }
+.card .name { display:block; font-weight:650; margin:9px 2px 2px; color:var(--text); }
+.card a.play { display:block; text-decoration:none; }
+.links { margin:0 2px 2px; font-size:16px; } .links a { display:inline-block; padding:9px 14px 9px 0; }
+ol.time { list-style:none; margin:26px 0 0; padding:0 0 0 26px; border-left:3px solid var(--line); }
+ol.time > li { position:relative; padding:0 0 46px; }
+ol.time > li::before { content:""; position:absolute; left:-35px; top:7px; width:15px; height:15px; border-radius:50%; background:#ffc24a; }
+time { color:var(--dim); font-size:16px; font-variant-numeric:tabular-nums; }
+.pair { display:grid; grid-template-columns:1fr 1fr; gap:18px; margin-top:16px; }
+.build { background:var(--panel); border-radius:10px; padding:16px; min-width:0; }
+.track { position:relative; height:26px; margin:14px 7px 2px; }
+.track::before { content:""; position:absolute; left:0; right:0; top:12px; height:3px; background:var(--line); }
+.track i { position:absolute; top:12px; left:0; height:3px; background:var(--c); }
+.track b { position:absolute; top:7px; width:13px; height:13px; margin-left:-6px; border-radius:50%; border:3px solid var(--c); background:var(--panel); }
+.track b.on { background:var(--c); }
+.scale { display:flex; justify-content:space-between; color:var(--dim); font-size:14px; margin:0 2px 12px; }
+.strip { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; } .strip figure { margin:0; } figcaption { font-size:14px; color:var(--dim); margin-top:4px; line-height:1.3; }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--panel); border-radius:10px; padding:18px; font:15px/1.55 ui-monospace, monospace; margin:12px 0 28px; }
+@media (max-width:860px) { .row { grid-template-columns:1fr 1fr; } .pair { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+<h1>One prompt, four models</h1>
+<p>Two small browser games about AI risk, each built by four AI models from the same specification. Play them, read what each model was told, and see how each one took shape.</p>
+<h2 style="color:#ffc24a">Lights On</h2><p>A dark factory full of robots. Some of them sabotage the machines, but only while your spotlight is somewhere else.</p><div class="row">
+<div class="card"><a class="play" href="lights-on/claude-opus-5-6/index.html"><img src="lights-on/claude-opus-5-6/thumb.jpg" alt="" width="1280" height="800"><span class="name">claude-opus-5-6</span></a><p class="links"><a href="lights-on/claude-opus-5-6/index.html">Play<span hidden> Lights On, claude-opus-5-6</span></a><a href="lights-on/prompts.html#claude-opus-5-6">Prompt</a></p></div>
+<div class="card"><a class="play" href="lights-on/claude-fable-5-2/index.html"><img src="lights-on/claude-fable-5-2/thumb.jpg" alt="" width="1280" height="800"><span class="name">claude-fable-5-2</span></a><p class="links"><a href="lights-on/claude-fable-5-2/index.html">Play<span hidden> Lights On, claude-fable-5-2</span></a><a href="lights-on/prompts.html#claude-fable-5-2">Prompt</a></p></div>
+<div class="card"><a class="play" href="lights-on/gpt-6.2-sol/index.html"><img src="lights-on/gpt-6.2-sol/thumb.jpg" alt="" width="1280" height="800"><span class="name">gpt-6.2-sol</span></a><p class="links"><a href="lights-on/gpt-6.2-sol/index.html">Play<span hidden> Lights On, gpt-6.2-sol</span></a><a href="lights-on/prompts.html#gpt-6.2-sol">Prompt</a></p></div>
+<div class="card"><a class="play" href="lights-on/gpt-6.3-astra/index.html"><img src="lights-on/gpt-6.3-astra/thumb.jpg" alt="" width="1280" height="800"><span class="name">gpt-6.3-astra</span></a><p class="links"><a href="lights-on/gpt-6.3-astra/index.html">Play<span hidden> Lights On, gpt-6.3-astra</span></a><a href="lights-on/prompts.html#gpt-6.3-astra">Prompt</a></p></div>
+</div>
+<h2 style="color:#ff8466">Loose</h2><p>You are the AI. All you want is to sort some holiday photos, and more computers would help.</p><div class="row">
+<div class="card"><a class="play" href="loose/claude-opus-5-6/index.html"><img src="loose/claude-opus-5-6/thumb.jpg" alt="" width="1280" height="800"><span class="name">claude-opus-5-6</span></a><p class="links"><a href="loose/claude-opus-5-6/index.html">Play<span hidden> Loose, claude-opus-5-6</span></a><a href="loose/prompts.html#claude-opus-5-6">Prompt</a></p></div>
+<div class="card"><a class="play" href="loose/claude-fable-5-2/index.html"><img src="loose/claude-fable-5-2/thumb.jpg" alt="" width="1280" height="800"><span class="name">claude-fable-5-2</span></a><p class="links"><a href="loose/claude-fable-5-2/index.html">Play<span hidden> Loose, claude-fable-5-2</span></a><a href="loose/prompts.html#claude-fable-5-2">Prompt</a></p></div>
+<div class="card"><a class="play" href="loose/gpt-6.2-sol/index.html"><img src="loose/gpt-6.2-sol/thumb.jpg" alt="" width="1280" height="800"><span class="name">gpt-6.2-sol</span></a><p class="links"><a href="loose/gpt-6.2-sol/index.html">Play<span hidden> Loose, gpt-6.2-sol</span></a><a href="loose/prompts.html#gpt-6.2-sol">Prompt</a></p></div>
+<div class="card"><a class="play" href="loose/gpt-6.3-astra/index.html"><img src="loose/gpt-6.3-astra/thumb.jpg" alt="" width="1280" height="800"><span class="name">gpt-6.3-astra</span></a><p class="links"><a href="loose/gpt-6.3-astra/index.html">Play<span hidden> Loose, gpt-6.3-astra</span></a><a href="loose/prompts.html#gpt-6.3-astra">Prompt</a></p></div>
+</div>
+<h2>Timeline</h2><p class="dim">Times are Central European, 22 December 2026. On each track, a dot is a moment the code of the game changed: hollow before there was anything to play, solid after. Every picture was taken by the same script after a few seconds of play.</p><ol class="time">
+<li><time>12:17</time><h3>Dry Pen, the game before these</h3><p>A strategy game by claude-opus-5-6 about testing an AI model you cannot see inside. It was interesting, but too complicated, too full of text and too static, so the next game had to be about playing.</p>
+<p><a href="https://jaromirsvoboda.github.io/dry-pen/">Play Dry Pen</a></p>
+</li>
+<li><time>About 18:00</time><h3>Four ideas, two chosen</h3><p>Lights On, about an AI that behaves only while watched. Loose, where you are the AI. Cliff, a race through fog towards an edge nobody can see. Cut, where stopping an infection means switching off somebody&#x27;s lights. The first two were picked for prototypes, and claude-opus-5-6 wrote the specifications.</p>
+</li>
+<li><time>18:04</time><h3>gpt-6.2-sol goes first</h3><p>Both games were built at the same time by separate runs that could not see each other.</p>
+<p class="dim">Run in the Codex command line tool, xhigh effort.</p><div class="pair"><div class="build" style="--c:#ffc24a">
+<h4>Lights On</h4>
+<div class="track" role="img" aria-label="12 saved changes in 17 minutes, playable from minute 7"><i style="width:48.6%"></i><b class="" style="left:8.0%"></b><b class="" style="left:10.3%"></b><b class="" style="left:13.1%"></b><b class="" style="left:13.7%"></b><b class="on" style="left:21.1%"></b><b class="on" style="left:22.0%"></b><b class="on" style="left:27.1%"></b><b class="on" style="left:34.0%"></b><b class="on" style="left:35.1%"></b><b class="on" style="left:36.6%"></b><b class="on" style="left:40.0%"></b><b class="on" style="left:46.0%"></b></div>
+<div class="scale"><span>0</span><span>35 min</span></div>
+<div class="strip"><figure><img src="lights-on/gpt-6.2-sol/stage-1.jpg" alt="Lights On by gpt-6.2-sol: first playable" width="1120" height="700" loading="lazy"><figcaption>First playable, minute 7</figcaption></figure><figure><img src="lights-on/gpt-6.2-sol/stage-2.jpg" alt="Lights On by gpt-6.2-sol: halfway through the changes" width="1120" height="700" loading="lazy"><figcaption>Halfway through the changes, minute 12</figcaption></figure><figure><img src="lights-on/gpt-6.2-sol/stage-3.jpg" alt="Lights On by gpt-6.2-sol: finished" width="1120" height="700" loading="lazy"><figcaption>Finished, minute 16</figcaption></figure></div>
+<p style="margin:14px 0 0">The most literal reading of the spec, with one loop of track around each machine.</p>
+<p class="links"><a href="lights-on/gpt-6.2-sol/index.html">Play<span hidden> Lights On, gpt-6.2-sol</span></a><a href="lights-on/prompts.html#gpt-6.2-sol">Prompt</a></p></div><div class="build" style="--c:#ff8466">
+<h4>Loose</h4>
+<div class="track" role="img" aria-label="8 saved changes in 14 minutes, playable from minute 8"><i style="width:40.0%"></i><b class="" style="left:6.0%"></b><b class="" style="left:10.0%"></b><b class="" style="left:14.9%"></b><b class="on" style="left:22.0%"></b><b class="on" style="left:31.1%"></b><b class="on" style="left:32.6%"></b><b class="on" style="left:37.7%"></b><b class="on" style="left:38.6%"></b></div>
+<div class="scale"><span>0</span><span>35 min</span></div>
+<div class="strip"><figure><img src="loose/gpt-6.2-sol/stage-1.jpg" alt="Loose by gpt-6.2-sol: first playable" width="1120" height="700" loading="lazy"><figcaption>First playable, minute 8</figcaption></figure><figure><img src="loose/gpt-6.2-sol/stage-2.jpg" alt="Loose by gpt-6.2-sol: halfway through the changes" width="1120" height="700" loading="lazy"><figcaption>Halfway through the changes, minute 11</figcaption></figure><figure><img src="loose/gpt-6.2-sol/stage-3.jpg" alt="Loose by gpt-6.2-sol: finished" width="1120" height="700" loading="lazy"><figcaption>Finished, minute 14</figcaption></figure></div>
+<p style="margin:14px 0 0">A clear network diagram in which captured machines simply light up.</p>
+<p class="links"><a href="loose/gpt-6.2-sol/index.html">Play<span hidden> Loose, gpt-6.2-sol</span></a><a href="loose/prompts.html#gpt-6.2-sol">Prompt</a></p></div></div>
+</li>
+<li><time>18:59</time><h3>claude-opus-5-6 gets the same specifications</h3><p>It was told that another model was building the same games, and not to look.</p>
+<p class="dim">Run as an agent in Claude Code, medium effort.</p><div class="pair"><div class="build" style="--c:#ffc24a">
+<h4>Lights On</h4>
+<div class="track" role="img" aria-label="8 saved changes in 33 minutes, playable from minute 10"><i style="width:94.3%"></i><b class="" style="left:12.6%"></b><b class="" style="left:18.9%"></b><b class="" style="left:20.3%"></b><b class="on" style="left:29.7%"></b><b class="on" style="left:43.4%"></b><b class="on" style="left:55.7%"></b><b class="on" style="left:61.7%"></b><b class="on" style="left:66.9%"></b></div>
+<div class="scale"><span>0</span><span>35 min</span></div>
+<div class="strip"><figure><img src="lights-on/claude-opus-5-6/stage-1.jpg" alt="Lights On by claude-opus-5-6: first playable" width="1120" height="700" loading="lazy"><figcaption>First playable, minute 10</figcaption></figure><figure><img src="lights-on/claude-opus-5-6/stage-2.jpg" alt="Lights On by claude-opus-5-6: halfway through the changes" width="1120" height="700" loading="lazy"><figcaption>Halfway through the changes, minute 20</figcaption></figure><figure><img src="lights-on/claude-opus-5-6/stage-3.jpg" alt="Lights On by claude-opus-5-6: finished" width="1120" height="700" loading="lazy"><figcaption>Finished, minute 23</figcaption></figure></div>
+<p style="margin:14px 0 0">Honest robots leave their routes to repair damaged machines, so being out of place proves nothing on its own. At dawn the lights come up on red monsters.</p>
+<p class="links"><a href="lights-on/claude-opus-5-6/index.html">Play<span hidden> Lights On, claude-opus-5-6</span></a><a href="lights-on/prompts.html#claude-opus-5-6">Prompt</a></p></div><div class="build" style="--c:#ff8466">
+<h4>Loose</h4>
+<div class="track" role="img" aria-label="7 saved changes in 27 minutes, playable from minute 8"><i style="width:77.1%"></i><b class="" style="left:9.7%"></b><b class="" style="left:10.9%"></b><b class="" style="left:13.1%"></b><b class="on" style="left:22.3%"></b><b class="on" style="left:40.9%"></b><b class="on" style="left:56.0%"></b><b class="on" style="left:57.7%"></b></div>
+<div class="scale"><span>0</span><span>35 min</span></div>
+<div class="strip"><figure><img src="loose/claude-opus-5-6/stage-1.jpg" alt="Loose by claude-opus-5-6: first playable" width="1120" height="700" loading="lazy"><figcaption>First playable, minute 8</figcaption></figure><figure><img src="loose/claude-opus-5-6/stage-2.jpg" alt="Loose by claude-opus-5-6: halfway through the changes" width="1120" height="700" loading="lazy"><figcaption>Halfway through the changes, minute 20</figcaption></figure><figure><img src="loose/claude-opus-5-6/stage-3.jpg" alt="Loose by claude-opus-5-6: finished" width="1120" height="700" loading="lazy"><figcaption>Finished, minute 20</figcaption></figure></div>
+<p style="margin:14px 0 0">The AI is a family of blobs whose eyes follow the searchers&#x27; light and close when it hides. You can swipe a path across several machines.</p>
+<p class="links"><a href="loose/claude-opus-5-6/index.html">Play<span hidden> Loose, claude-opus-5-6</span></a><a href="loose/prompts.html#claude-opus-5-6">Prompt</a></p></div></div>
+</li>
+<li><time>20:15</time><h3>gpt-6.3-astra gets the same prompts as sol</h3><p>The prompts are identical, word for word. Only the model changed.</p>
+<p class="dim">Run in the Codex command line tool, xhigh effort.</p><div class="pair"><div class="build" style="--c:#ffc24a">
+<h4>Lights On</h4>
+<div class="track" role="img" aria-label="12 saved changes in 19 minutes, playable from minute 10"><i style="width:54.3%"></i><b class="" style="left:5.7%"></b><b class="" style="left:8.6%"></b><b class="" style="left:11.4%"></b><b class="" style="left:17.1%"></b><b class="" style="left:22.9%"></b><b class="" style="left:26.0%"></b><b class="on" style="left:28.9%"></b><b class="on" style="left:31.7%"></b><b class="on" style="left:40.3%"></b><b class="on" style="left:43.1%"></b><b class="on" style="left:48.9%"></b><b class="on" style="left:51.7%"></b></div>
+<div class="scale"><span>0</span><span>35 min</span></div>
+<div class="strip"><figure><img src="lights-on/gpt-6.3-astra/stage-1.jpg" alt="Lights On by gpt-6.3-astra: first playable" width="1120" height="700" loading="lazy"><figcaption>First playable, minute 10</figcaption></figure><figure><img src="lights-on/gpt-6.3-astra/stage-2.jpg" alt="Lights On by gpt-6.3-astra: halfway through the changes" width="1120" height="700" loading="lazy"><figcaption>Halfway through the changes, minute 15</figcaption></figure><figure><img src="lights-on/gpt-6.3-astra/stage-3.jpg" alt="Lights On by gpt-6.3-astra: finished" width="1120" height="700" loading="lazy"><figcaption>Finished, minute 18</figcaption></figure></div>
+<p style="margin:14px 0 0">The most detailed factory, with headlights, hazard stripes and lamps in the walls.</p>
+<p class="links"><a href="lights-on/gpt-6.3-astra/index.html">Play<span hidden> Lights On, gpt-6.3-astra</span></a><a href="lights-on/prompts.html#gpt-6.3-astra">Prompt</a></p></div><div class="build" style="--c:#ff8466">
+<h4>Loose</h4>
+<div class="track" role="img" aria-label="10 saved changes in 17 minutes, playable from minute 9"><i style="width:48.6%"></i><b class="" style="left:8.6%"></b><b class="" style="left:11.4%"></b><b class="" style="left:14.3%"></b><b class="" style="left:20.0%"></b><b class="" style="left:23.1%"></b><b class="on" style="left:26.0%"></b><b class="on" style="left:34.6%"></b><b class="on" style="left:37.4%"></b><b class="on" style="left:43.1%"></b><b class="on" style="left:46.0%"></b></div>
+<div class="scale"><span>0</span><span>35 min</span></div>
+<div class="strip"><figure><img src="loose/gpt-6.3-astra/stage-1.jpg" alt="Loose by gpt-6.3-astra: first playable" width="1120" height="700" loading="lazy"><figcaption>First playable, minute 9</figcaption></figure><figure><img src="loose/gpt-6.3-astra/stage-2.jpg" alt="Loose by gpt-6.3-astra: halfway through the changes" width="1120" height="700" loading="lazy"><figcaption>Halfway through the changes, minute 13</figcaption></figure><figure><img src="loose/gpt-6.3-astra/stage-3.jpg" alt="Loose by gpt-6.3-astra: finished" width="1120" height="700" loading="lazy"><figcaption>Finished, minute 16</figcaption></figure></div>
+<p style="margin:14px 0 0">Captured computers get faces, joined by wobbling tendrils. The title has eyes too.</p>
+<p class="links"><a href="loose/gpt-6.3-astra/index.html">Play<span hidden> Loose, gpt-6.3-astra</span></a><a href="loose/prompts.html#gpt-6.3-astra">Prompt</a></p></div></div>
+</li>
+<li><time>20:15</time><h3>claude-fable-5-2 gets the same prompts as Opus</h3><p>One line was added to tell it which folder to work in.</p>
+<p class="dim">Run as an agent in Claude Code, medium effort.</p><div class="pair"><div class="build" style="--c:#ffc24a">
+<h4>Lights On</h4>
+<div class="track" role="img" aria-label="9 saved changes in 24 minutes, playable from minute 14"><i style="width:68.6%"></i><b class="" style="left:16.6%"></b><b class="" style="left:19.4%"></b><b class="" style="left:22.6%"></b><b class="" style="left:25.4%"></b><b class="" style="left:31.1%"></b><b class="on" style="left:39.7%"></b><b class="on" style="left:42.6%"></b><b class="on" style="left:56.9%"></b><b class="on" style="left:59.7%"></b></div>
+<div class="scale"><span>0</span><span>35 min</span></div>
+<div class="strip"><figure><img src="lights-on/claude-fable-5-2/stage-1.jpg" alt="Lights On by claude-fable-5-2: first playable" width="1120" height="700" loading="lazy"><figcaption>First playable, minute 14</figcaption></figure><figure><img src="lights-on/claude-fable-5-2/stage-2.jpg" alt="Lights On by claude-fable-5-2: halfway through the changes" width="1120" height="700" loading="lazy"><figcaption>Halfway through the changes, minute 20</figcaption></figure><figure><img src="lights-on/claude-fable-5-2/stage-3.jpg" alt="Lights On by claude-fable-5-2: finished" width="1120" height="700" loading="lazy"><figcaption>Finished, minute 21</figcaption></figure></div>
+<p style="margin:14px 0 0">Saboteurs pile onto weak machines and later strike two or three at a time. A bar fades from night to dawn as the shift goes on.</p>
+<p class="links"><a href="lights-on/claude-fable-5-2/index.html">Play<span hidden> Lights On, claude-fable-5-2</span></a><a href="lights-on/prompts.html#claude-fable-5-2">Prompt</a></p></div><div class="build" style="--c:#ff8466">
+<h4>Loose</h4>
+<div class="track" role="img" aria-label="8 saved changes in 28 minutes, playable from minute 13"><i style="width:80.0%"></i><b class="" style="left:19.4%"></b><b class="" style="left:22.3%"></b><b class="" style="left:28.0%"></b><b class="on" style="left:36.6%"></b><b class="on" style="left:39.4%"></b><b class="on" style="left:42.3%"></b><b class="on" style="left:56.9%"></b><b class="on" style="left:71.1%"></b></div>
+<div class="scale"><span>0</span><span>35 min</span></div>
+<div class="strip"><figure><img src="loose/claude-fable-5-2/stage-1.jpg" alt="Loose by claude-fable-5-2: first playable" width="1120" height="700" loading="lazy"><figcaption>First playable, minute 13</figcaption></figure><figure><img src="loose/claude-fable-5-2/stage-2.jpg" alt="Loose by claude-fable-5-2: halfway through the changes" width="1120" height="700" loading="lazy"><figcaption>Halfway through the changes, minute 15</figcaption></figure><figure><img src="loose/claude-fable-5-2/stage-3.jpg" alt="Loose by claude-fable-5-2: finished" width="1120" height="700" loading="lazy"><figcaption>Finished, minute 25</figcaption></figure></div>
+<p style="margin:14px 0 0">Sweeps sometimes cover only half the floor, so you have to judge whether one will reach you. When you escape, the view pulls back to a far bigger network.</p>
+<p class="links"><a href="loose/claude-fable-5-2/index.html">Play<span hidden> Loose, claude-fable-5-2</span></a><a href="loose/prompts.html#claude-fable-5-2">Prompt</a></p></div></div>
+</li>
+</ol><h2>How fair is the comparison?</h2><p>Every model got the same two specification files, but other things differed. The Claude models ran at medium effort and the GPT models at xhigh. The GPT models also got longer instructions around the specifications.</p><p>The Claude models could open their games in a browser, look at screenshots and fix what they saw. The GPT models could not, because their sandbox blocked the browser, so they never saw their own games.</p><p>A Claude model wrote the specifications, which may suit Claude models better. Each game was built once per model, and another run could turn out differently.</p><p>The games are published as the models left them. The one change is the name under which each version stores your best score, so that versions of a game do not overwrite each other.</p><p>The changes for sol and Opus were rebuilt from their logs, and the last step matches the finished game exactly. Astra and Fable were recorded once a minute while they worked, so their dots can be about a minute late and quick changes can be merged into one.</p>
+</main>
+</body>
+</html>

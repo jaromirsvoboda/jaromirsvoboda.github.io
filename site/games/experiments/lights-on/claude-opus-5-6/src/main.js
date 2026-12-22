@@ -18,7 +18,7 @@
   let S, mode = 'title', W = 0, H = 0, dpr = 1, V = { x: 0, y: 0, k: 1 }, floors = {};
   let clock = 0, last = 0, acc = 0, hold = 0, shake = 0, flash = 0, overT = 0, paused = false, shownMoney = 0, cursor = null;
   let bits = [], pops = [], rings = [], bolts = [], ghosts = [], reveal = null, tapsInDark = 0, said = {}, sayT = 0;
-  let best = 0; try { best = +localStorage.getItem('lights-on-best') || 0; } catch (e) { /* private mode */ }
+  let best = 0; try { best = +localStorage.getItem('lights-on-best-claude-opus-5-6') || 0; } catch (e) { /* private mode */ }
 
   /* ---------- sound ---------- */
   const snd = { ctx: null, mute: false };
@@ -235,7 +235,7 @@
   function endPanel() {
     mode = 'end'; document.body.className = 'ending'; overT = 0;
     const s = S.stats, score = S.money, record = score > best;
-    if (record) { best = score; try { localStorage.setItem('lights-on-best', String(best)); } catch (e) { /* private mode */ } }
+    if (record) { best = score; try { localStorage.setItem('lights-on-best-claude-opus-5-6', String(best)); } catch (e) { /* private mode */ } }
     const mins = Math.floor(S.t / C.NIGHT * 360), at = String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
     $('result').textContent = S.won ? 'You made it to dawn' : 'Factory stopped at ' + at;
     $('score').textContent = '$' + score; $('best').textContent = record ? 'New best' : 'Best $' + best; $('line').textContent = moral(s);

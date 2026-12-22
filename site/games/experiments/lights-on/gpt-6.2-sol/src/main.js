@@ -28,7 +28,7 @@
   let audio = null;
   let muted = false;
   try {
-    const saved = localStorage.getItem('lights-on-codex-best');
+    const saved = localStorage.getItem('lights-on-best-gpt-6.2-sol');
     if (saved !== null && Number.isFinite(Number(saved))) best = Number(saved);
   } catch (_) {}
 
@@ -476,7 +476,7 @@
     phaseTime = 0;
     const score = state.money;
     best = best === null ? score : Math.max(best, score);
-    try { localStorage.setItem('lights-on-codex-best', String(best)); } catch (_) {}
+    try { localStorage.setItem('lights-on-best-gpt-6.2-sol', String(best)); } catch (_) {}
     byId('title').textContent = state.result === 'dawn' ? 'Dawn.' : 'Factory stopped.';
     byId('results').hidden = false;
     byId('final-score').textContent = cash(score);

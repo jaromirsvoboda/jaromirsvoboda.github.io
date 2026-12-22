@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Lights On</title>
+<meta name="description" content="A dark factory, one spotlight, and robots that behave only while the light is on them.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0e0b08">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; font-src 'self' file:; img-src 'self' file: data:">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230e0b08'/%3E%3Ccircle cx='8' cy='8' r='5' fill='%23ffb53c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="floor" aria-label="The factory floor"></canvas>
+<div id="safe"></div>
+<div id="hud">
+  <div id="score" aria-label="Money">$0</div>
+  <div id="night" aria-label="Time until dawn"><div id="night-fill"></div><span id="clock">2:30</span></div>
+  <div id="breakers" aria-label="Broken machines"><i></i><i></i><i></i></div>
+  <button id="mute" type="button" aria-label="Sound on" aria-pressed="false">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="waves" d="M16 8.5c1.3 1 1.3 6 0 7M18.5 6c2.6 2.4 2.6 9.600 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path class="cross" d="M16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+  </button>
+</div>
+<p id="hint" aria-live="polite"></p>
+<button id="order" type="button"><span class="cd"></span><span class="label">+ Robot</span></button>
+<div id="title">
+  <h1>Lights <span>On</span></h1>
+  <p id="start-line">Tap to start the night shift.</p>
+</div>
+<div id="end" hidden>
+  <h2 id="end-title"></h2>
+  <div id="end-score"></div>
+  <div id="end-best"></div>
+  <p id="end-line"></p>
+  <div id="again">Tap to play again</div>
+</div>
+<noscript>Lights On needs JavaScript. It makes no network requests.</noscript>
+<script src="src/sim.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>

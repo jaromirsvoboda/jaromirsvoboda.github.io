@@ -13,7 +13,7 @@
   let g, s, look, mode = 'title', floor = null, clock = 0, runs = 0, endAt = 0, now0 = 0, bestScore = 0;
   let shake = 0, flash = 0, darkness = 0, view = 1, shownScore = 0;
   const bits = [], rings = [], floats = [];
-  try { bestScore = +localStorage.getItem('loose-best') || 0; } catch (e) { /* private mode */ }
+  try { bestScore = +localStorage.getItem('loose-best-claude-opus-5-6') || 0; } catch (e) { /* private mode */ }
 
   /* ---------- sound ---------- */
   let ac = null, out = null, muted = false, noiseBuf = null, ladder = 0, ladderAt = -9;
@@ -162,7 +162,7 @@
   }
   function finish(how) {
     mode = 'end'; endAt = clock; hush(); if (how === 'escaped') body.className = 'out'; pointers.clear();
-    const final = s.score, old = bestScore; if (final > bestScore) { bestScore = final; try { localStorage.setItem('loose-best', String(final)); } catch (e) { /* private mode */ } }
+    const final = s.score, old = bestScore; if (final > bestScore) { bestScore = final; try { localStorage.setItem('loose-best-claude-opus-5-6', String(final)); } catch (e) { /* private mode */ } }
     $('how').textContent = how === 'escaped' ? 'You got out' : how === 'unplugged' ? 'Somebody pulled the plug' : 'Cleaned up';
     $('final').textContent = '0'; $('funit').textContent = s.goal.unit + (how === 'escaped' ? ', doubled' : '');
     $('best').textContent = final > old ? (old ? 'New best, was ' + fmt(old) : 'Your first best') : 'Best ' + fmt(bestScore);
