@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Lights On</title>
+<meta name="description" content="A small game about robots that behave only while you watch them.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0d0b09">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data:">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%230d0b09'/%3E%3Ccircle cx='8' cy='8' r='5' fill='%23ffb734'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="title">
+<canvas id="floor" aria-label="Factory floor seen from above"></canvas>
+<header id="hud">
+  <div id="money" aria-label="Money">$0</div>
+  <div id="night"><span id="clock">00:00</span><i id="bar"><b id="fill"></b></i></div>
+  <div id="lives" aria-label="Machines you can still lose"><i></i><i></i><i></i></div>
+</header>
+<button id="mute" type="button" aria-label="Mute" aria-pressed="false">
+  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path class="on" d="M16 9q2 3 0 6M18.500 6.500q4 5.500 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="off" d="M16.500 9.500l5 5m0-5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+</button>
+<p id="say" aria-live="polite"></p>
+<button id="order" type="button"><b id="cool"></b><span>+ Robot</span></button>
+<section id="intro">
+  <h1><span>LIGHTS</span> <span>ON</span></h1>
+  <p>They only behave while you watch.</p>
+  <button id="start" type="button">Start</button>
+</section>
+<section id="end" hidden>
+  <h2 id="result"></h2>
+  <div id="score"></div>
+  <div id="best"></div>
+  <p id="line"></p>
+  <button id="again" type="button">Again</button>
+</section>
+<button id="resume" type="button" hidden>Paused. Tap to go on.</button>
+<noscript>Lights On needs JavaScript. It makes no network requests.</noscript>
+<script src="src/sim.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>

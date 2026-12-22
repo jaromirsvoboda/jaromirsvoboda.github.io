@@ -1,0 +1,39 @@
+:root { --ink: #0b1730; --paper: #eaf1ff; --dim: #a9bbdc; --coral: #ff7a5c; --t: env(safe-area-inset-top, 0px); --b: env(safe-area-inset-bottom, 0px); --l: env(safe-area-inset-left, 0px); --r: env(safe-area-inset-right, 0px); }
+* { box-sizing: border-box; margin: 0; }
+html, body { position: fixed; inset: 0; overflow: hidden; background: var(--ink); color: var(--paper); font: 500 16px/1.4 "Avenir Next", "Segoe UI", "Helvetica Neue", Ubuntu, Cantarell, Roboto, sans-serif; touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#hud { position: absolute; top: calc(10px + var(--t)); left: calc(18px + var(--l)); right: calc(12px + var(--r)); display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; transition: opacity .3s; }
+#score b { display: block; font-size: 40px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; transform-origin: left center; }
+#score span { color: var(--dim); font-size: 14px; }
+#score, #time { text-shadow: 0 0 5px #0b1730, 0 0 2px #0b1730; }
+#right { display: flex; align-items: center; gap: 4px; }
+#time { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--dim); }
+#time.late { color: var(--paper); font-weight: 700; }
+#mute { pointer-events: auto; width: 46px; height: 46px; border: 0; background: none; padding: 10px; cursor: pointer; border-radius: 12px; }
+#mute:focus-visible { outline: 2px solid var(--paper); }
+#mute svg { display: block; fill: none; stroke: var(--dim); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#mute .box { fill: var(--dim); }
+#mute .off, #mute[aria-pressed=true] .on { display: none; }
+#mute[aria-pressed=true] .off { display: inline; }
+#hint { position: absolute; left: 12px; right: 12px; bottom: calc(46px + var(--b)); text-align: center; font-size: min(17px, 4.3vw); font-weight: 600; pointer-events: none; opacity: 0; transform: translateY(6px); transition: opacity .2s, transform .25s; text-wrap: balance; }
+#hint.show { opacity: 1; transform: none; }
+#front, #end { position: absolute; left: 0; right: 0; display: none; flex-direction: column; align-items: center; text-align: center; pointer-events: none; padding: 0 26px; }
+.title #front { display: flex; inset: 0; justify-content: center; padding-bottom: 6vh; background: radial-gradient(ellipse 90% 46% at 50% 47%, rgba(9, 18, 40, .93) 30%, rgba(9, 18, 40, 0) 100%); }
+.title #hud > #score, .title #time { visibility: hidden; }
+h1 { font-size: clamp(84px, 25vmin, 170px); line-height: .95; font-weight: 800; letter-spacing: -.055em; color: var(--coral); }
+#brief { font-size: 21px; margin: 12px 0 26px; max-width: 24em; text-wrap: balance; }
+.go { display: inline-block; background: var(--paper); color: #0b1730; font-weight: 700; font-size: 18px; padding: 13px 30px; border-radius: 999px; }
+.title .go { animation: nudge 1.6s ease-in-out infinite; }
+@keyframes nudge { 50% { transform: scale(1.05); } }
+.ended #end { display: flex; inset: 0; justify-content: center; background: radial-gradient(ellipse 110% 58% at 50% 50%, rgba(9, 18, 40, .94) 42%, rgba(9, 18, 40, .25) 100%); animation: rise .45s ease-out both; }
+@keyframes rise { from { opacity: 0; } }
+.out #hud > #score, .out #time, .ended #hud > #score, .ended #time { visibility: hidden; }
+h2 { font-size: 30px; font-weight: 700; color: var(--coral); }
+#total b { display: block; font-size: clamp(76px, 20vmin, 120px); line-height: 1.05; font-weight: 800; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+#total span { font-size: 18px; }
+#best { color: var(--dim); margin-top: 6px; font-variant-numeric: tabular-nums; }
+#line { font-size: 19px; line-height: 1.42; max-width: 25em; margin: 24px 0 26px; text-wrap: balance; }
+#end .go { opacity: .25; transition: opacity .2s; }
+.ready #end .go { opacity: 1; }
+@media (max-height: 480px) { h1 { font-size: 72px; } #total b { font-size: 60px; } #line { margin: 10px 0 12px; font-size: 16px; } h2 { font-size: 22px; } }
+@media (prefers-reduced-motion: reduce) { .title .go, .ended #end { animation: none; } #hint { transition: none; } }

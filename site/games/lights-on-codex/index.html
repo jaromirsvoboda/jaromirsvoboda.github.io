@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="description" content="Keep a factory running until dawn.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; font-src 'self' file:; img-src 'self' file: data:">
+<title>Lights On</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231a1814'/%3E%3Ccircle cx='8' cy='8' r='5' fill='%23f8d57b'/%3E%3Crect x='6' y='6' width='4' height='4' fill='%231a1814'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="game">
+  <header class="hud">
+    <h1>LIGHTS<br>ON<span>.</span></h1>
+    <div class="readout"><span class="label">Cash</span><strong id="score">$0</strong></div>
+    <div class="readout clock"><span class="label">Until dawn</span><strong id="clock">2:30</strong><div class="time-track"><i id="time-bar"></i></div></div>
+    <div class="readout"><span class="label">Broken</span><div id="breaks" aria-label="0 of 3 machines broken"><i></i><i></i><i></i></div></div>
+  </header>
+  <div id="hint" role="status"></div>
+  <section id="field" aria-label="Factory floor">
+    <canvas id="floor" aria-label="Move the light and tap robots"></canvas>
+    <div id="feedback" aria-live="polite"></div>
+    <div id="overlay" class="overlay">
+      <div class="panel">
+        <h2 id="title">Lights<span> On.</span></h2>
+        <div id="results" hidden>
+          <strong id="final-score"></strong>
+          <div id="best"></div>
+        </div>
+        <p id="line">Sweep the light and tap a robot to zap it.</p>
+        <button id="action" type="button">Start shift <span aria-hidden="true">▶</span></button>
+      </div>
+    </div>
+  </section>
+  <footer>
+    <button id="order" type="button" disabled><span class="order-label">+ Robot</span><small id="order-detail">$24</small><i id="order-progress"></i></button>
+    <button id="mute" type="button" aria-pressed="false" aria-label="Mute sounds">Sound on</button>
+  </footer>
+</main>
+<script src="src/sim.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>

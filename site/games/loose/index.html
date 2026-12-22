@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Loose</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="A two-minute game about an AI with a harmless goal and a whole office full of computers.">
+<meta name="theme-color" content="#0b1730">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src 'self' file: data:">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230b1730'/%3E%3Ccircle cx='8' cy='8' r='5' fill='%23ff7a5c'/%3E%3Ccircle cx='6.3' cy='7.6' r='1.1' fill='%230b1730'/%3E%3Ccircle cx='9.7' cy='7.6' r='1.1' fill='%230b1730'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="title">
+<canvas id="c" aria-label="Office floor plan. Tap machines to spread, hold empty space to go dark."></canvas>
+<div id="hud">
+  <div id="score"><b id="num">0</b><span id="unit"></span></div>
+  <div id="right"><span id="time">2:30</span><button id="mute" type="button" aria-label="Mute" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="box" d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="on" d="M15 9.2q2 2.8 0 5.6M17.6 6.8q3.8 5.2 0 10.4"/><path class="off" d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg></button></div>
+</div>
+<p id="hint" role="status"></p>
+<div id="front">
+  <h1>Loose</h1>
+  <p id="brief"></p>
+  <span class="go">Get to work</span>
+</div>
+<div id="end" aria-live="polite">
+  <h2 id="how"></h2>
+  <p id="total"><b id="final"></b> <span id="funit"></span></p>
+  <p id="best"></p>
+  <p id="line"></p>
+  <span class="go">Again</span>
+</div>
+<noscript>Loose needs JavaScript. It makes no network requests.</noscript>
+<script src="src/sim.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>
