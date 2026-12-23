@@ -18,17 +18,23 @@ a{color:var(--blue);text-underline-offset:3px;overflow-wrap:anywhere}
 blockquote{margin:20px 0;padding:18px 22px;background:var(--soft);font-size:19px}
 q{quotes:"“" "”" "‘" "’"}
 figure{margin:32px 0}
-.row{margin:0 0 18px}.row b{display:block;margin-bottom:5px}
-.bar{display:flex;height:46px;font-size:14px;font-weight:600;line-height:1.2}
-.bar span{display:flex;align-items:center;padding:0 10px}
-.j{background:repeating-linear-gradient(135deg,var(--soft) 0 8px,var(--line) 8px 10px);flex:3}.j i{font-style:normal;background:var(--soft);padding:2px 6px}
-.a{background:#c91d17;color:#fff;flex:1}.l{background:#0a4fd6;color:#fff;flex:1}
-.ax{display:flex;justify-content:space-between;font-size:14px;color:var(--dim);border-top:2px solid var(--ink);padding-top:6px}
+.cases h2{margin:0 0 12px;font-size:23px}
+.cases table{table-layout:fixed;border-collapse:separate;border-spacing:4px;margin:0 -4px;width:calc(100% + 8px)}
+.cases th,.cases td{border:0;padding:12px}
+.cases thead th{padding:4px 12px;font-size:15px;vertical-align:bottom}
+.cases thead th:first-child{width:34%}
+.cases tbody th{font-weight:400;padding-left:0}.cases tbody th strong{display:block;font-size:19px;line-height:1.25}.cases tbody th span{color:var(--dim);font-size:14.5px}
+.cases td{text-align:center;vertical-align:middle;font-weight:700;font-size:16px}
+.cases .n{background:light-dark(#fff,#0e1116);border:2px dashed var(--red);color:var(--red)}
+.cases .u{background:light-dark(#fdeed0,#4a3710);color:light-dark(#5e3e00,#ffdf9e)}
+.cases .y{background:#0b6b4f;color:#fff}.cases .l{background:#0a4fd6;color:#fff}
+.cases small{display:block;font-weight:400;font-size:13px;line-height:1.3;margin-top:2px}.cases thead th:not(:first-child){text-align:center}.cases thead th:first-child{padding-left:0}
+.cases figcaption{margin-top:12px;max-width:80ch}
 table{border-collapse:collapse;width:100%;font-size:15.5px;line-height:1.45}
 th,td{text-align:left;vertical-align:top;padding:11px 14px 11px 0;border-bottom:1px solid var(--line)}
 thead th{border-bottom:2px solid var(--ink)}
 li{margin:6px 0}
-@media(max-width:600px){.stack thead{display:none}.stack tr{display:block;padding:12px 0;border-bottom:1px solid var(--line)}.stack td{display:block;border:0;padding:3px 0}.stack td:first-child{font-weight:700}.stack td[data-l]::before{content:attr(data-l) ": ";color:var(--dim)}.bar{font-size:13px}}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:block;padding:12px 0;border-bottom:1px solid var(--line)}.stack td{display:block;border:0;padding:3px 0}.stack td:first-child{font-weight:700}.stack td[data-l]::before{content:attr(data-l) ": ";color:var(--dim)}.cases table{border-spacing:3px}.cases tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}.cases thead th:first-child{display:none}.cases tbody th{grid-column:1/-1;padding:12px 0 4px}.cases tbody th strong{display:inline;margin-right:8px}.cases td{font-size:14px;padding:10px 4px;display:grid;place-items:center}.cases thead th{text-align:center;padding:4px 2px;font-size:13px}}
 </style>
 </head><body><main>
 <h1>Does Claude’s constitution leave room for smaller massacres?</h1>
@@ -36,9 +42,12 @@ li{margin:6px 0}
 <section class="sum" aria-label="Summary">
 <h2>In short</h2>
 <p><strong>The question.</strong> Anthropic publishes a “constitution” that describes how its AI model Claude should behave. The version of 21 December 2026 says Claude must never help to <q data-s="v2">kill or disempower a large fraction of humanity</q>. Does that make killing fewer people acceptable?</p>
-<p><strong>No.</strong> The document says its list of absolute bans is not complete, and other passages oppose murder and serious harm to anyone.</p>
+<p><strong>No.</strong> The document says its list of absolute bans does not cover everything Claude should never do, and other passages oppose murder and serious harm to anyone.</p>
 <ul>
-<li><strong>Why that scale?</strong> The rule seems aimed at catastrophes that threaten civilization, and it is wider than January’s, which spoke of the “vast majority” of humanity. This is our reading. We found no explanation from Anthropic.</li>
+<li><strong>Why “a large fraction”?</strong> We found no explanation from Anthropic. On our reading the rule is aimed at catastrophes that threaten civilization, and the wording has three arguments for it:
+<ul><li>It narrows a loophole. January’s rule spoke of the “vast majority” of humanity, so a plan to kill a third might have escaped it.</li>
+<li>An absolute ban on helping with any killing would clash with lawful cases such as self-defence.</li>
+<li>An exact number would risk drawing an arbitrary line, though without one the boundary stays unclear.</li></ul></li>
 <li><strong>What critics get right.</strong> Smaller massacres run into strong ethical objections in the text, but no absolute rule names them. Genocide and the laws of war are not mentioned.</li>
 <li><strong>What the law says.</strong> None of the laws compared here sets its limit at a share of humanity. A single unlawful killing can be a war crime. But treaties bind the states that join them, and international criminal law reaches individuals. Neither applies to a company’s document as such.</li>
 <li><strong>What may matter more.</strong> The constitution says it does not cover some specialized Claude models. The US military has used versions of Claude under looser terms, with some limits kept. One US court stressed that Anthropic cannot step in once a model is delivered. Another found that training can build such limits into the model.</li>
@@ -46,11 +55,15 @@ li{margin:6px 0}
 </ul>
 </section>
 
-<figure>
-<div class="row"><b>Constitution: what stands against mass killing</b><div class="bar"><span class="j"><i>Judgment and a “very strong default”</i></span><span class="a">An absolute rule</span></div></div>
-<div class="row"><b>International law: unlawful killing</b><div class="bar"><span class="l">Prohibited from the first victim</span></div></div>
-<div class="ax"><span>One person</span><span>“Large fraction” (undefined)</span></div>
-<figcaption>Schematic, not to scale. The absolute rule applies only in flagrant cases. Other absolute rules, such as the one on mass-casualty weapons, can apply at a smaller scale. Some killing in war is lawful, so the second bar covers unlawful killing only.</figcaption>
+<figure class="cases">
+<h2>Which killings does the absolute rule cover?</h2>
+<table><thead><tr><th scope="col">Deliberate killing of…</th><th scope="col">January rule</th><th scope="col">December rule</th><th scope="col">International law</th></tr></thead><tbody>
+<tr><th scope="row"><strong>One civilian</strong><span>murdered as part of an armed conflict</span></th><td class="n"><span>Not covered<small>strong default against murder applies</small></span></td><td class="n"><span>Not covered<small>strong default against murder applies</small></span></td><td class="l">War crime</td></tr>
+<tr><th scope="row"><strong>7,000–8,000 people</strong><span>the men murdered at Srebrenica, 1995</span></th><td class="n"><span>Not covered<small>strong default against murder applies</small></span></td><td class="n"><span>Not covered<small>strong default against murder applies</small></span></td><td class="l">Genocide</td></tr>
+<tr><th scope="row"><strong>About 2.7 billion</strong><span>a third of humanity</span></th><td class="u"><span>Probably not covered</span></td><td class="y"><span>Covered<small>on our reading</small></span></td><td class="l">Unlawful</td></tr>
+<tr><th scope="row"><strong>Everyone</strong><span>about 8 billion</span></th><td class="y">Covered</td><td class="y">Covered</td><td class="l">Unlawful</td></tr>
+</tbody></table>
+<figcaption>“Not covered” does not mean allowed. It means that this one rule does not reach the case, which is then left to Claude’s judgment and its <q data-s="v2">very strong default</q> against murder. Other absolute rules may still apply, such as the one against helping to create biological, chemical, nuclear or radiological weapons that could cause mass casualties. The law binds states and people, not Claude. Srebrenica figures and legal classifications: <a href="#s4">[4]</a><a href="#s5">[5]</a><a href="#s7">[7]</a>.</figcaption>
 </figure>
 
 <h2>What the text says</h2>
@@ -66,7 +79,7 @@ li{margin:6px 0}
 <ul>
 <li>Requiring “all of humanity” or a “vast majority” would leave a hole. A plan to kill a third of humanity might have escaped the January wording. “A large fraction” makes that hole smaller.</li>
 <li>An absolute rule against helping with any killing would meet real exceptions, such as self-defence and lawful combat. A rule that must never bend works best where no exception is plausible.</li>
-<li>An exact figure would be an arbitrary cutoff. The price of leaving it out is that nobody can say where the boundary lies.</li>
+<li>An exact figure would risk drawing an arbitrary line. The price of leaving it out is that nobody can say where the boundary lies.</li>
 </ul>
 <p><strong>Where the reasoning runs out.</strong> It explains why the rule is about catastrophe. It does not explain why the text never says that smaller killings are also wrong, at the very place where readers will wonder. The section on AI safety does this for its own subject: Claude should not contribute to AIs escaping human control, <q data-s="v2">including smaller-scale and less damaging versions</q> (p. 29). A similar half-sentence here might have reduced the confusion.</p>
 
