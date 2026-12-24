@@ -43,6 +43,7 @@ header-includes: |
 
 - [Library](library/index.html): study guides, digests and preparation notes, readable here, with EPUB, PDF or Markdown downloads where available.
 - [Explainers](explainers/index.html): explanations of books, concepts and facts, worked through with examples and the parts the source leaves out.
+- [Does Claude's constitution leave room for smaller massacres?](rozbory/claude-large-fraction/index.html): the December 2026 rule against killing "a large fraction of humanity", compared with the January 2026 version and international law. Written by Claude at my request.
 
 ::: {lang=cs}
 Česky: [ověření článku o datacentrech a cenách elektřiny](rozbory/datacentra-penezenky-cechu/index.html), tvrzení po tvrzení.
